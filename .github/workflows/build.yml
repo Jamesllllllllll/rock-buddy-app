@@ -103,3 +103,51 @@ jobs:
             release/${{ inputs.installer }}/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 7
+
+  installed_upgrade:
+    if: github.event_name == 'workflow_dispatch' && inputs.installer == 'none' && github.ref == 'refs/heads/qa/upgrade-1.11-to-1.12'
+    runs-on: windows-latest
+    timeout-minutes: 8
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Get the published 1.11.0 installer and pinned 1.12.0 production artifact
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh run download 50395443842 --repo "$env:GITHUB_REPOSITORY" --name rock-buddy-production-1.12.0 --dir incoming
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download the candidate' }
+          Invoke-WebRequest 'https://github.com/tnt-coders/rock-buddy-app/releases/download/v1.11.0/rock-buddy-Setup-1.11.0.exe' -OutFile old.exe
+          if ((Get-FileHash old.exe -Algorithm SHA256).Hash -ne 'd4d44c84b086627e07920648800d553d168d9176bc0400740158b5d932149263') { throw 'Prior release hash mismatch' }
+          if ((Get-FileHash incoming/Rock-Buddy-1.12.0-x64-Setup.exe -Algorithm SHA256).Hash -ne '0112a7964168359b73fadd2576f45aa3b058ef4dcdafd51ceb5313269b9dde46') { throw 'Stable candidate hash mismatch' }
+
+      - name: Install both versions in sequence and compare application identity and settings
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Install-DesktopVersion([string]$installer, [string]$version) {
+            $process = Start-Process -FilePath (Resolve-Path $installer).Path -ArgumentList '/S' -PassThru -Wait
+            if ($process.ExitCode -ne 0) { throw "NSIS exit code $($process.ExitCode)" }
+            $entries = @(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -match 'rock[- ]buddy' })
+            if ($entries.Count -ne 1) { throw "Expected one installation, found $($entries.Count)" }
+            if ($entries[0].DisplayVersion -ne $version) { throw "Unexpected version $($entries[0].DisplayVersion)" }
+            Write-Host "Verified installed desktop $version"
+            return $entries[0]
+          }
+          $old = Install-DesktopVersion './old.exe' '1.11.0'
+          $folder = Split-Path -Parent ($old.UninstallString.Split('"')[1])
+          $config = Join-Path $env:APPDATA 'rock-buddy/config.json'
+          $null = New-Item -Type Directory -Force -Path (Split-Path -Parent $config)
+          '{"auth_data":{"user_id":123,"api_key":"synthetic-only"},"user_data":{"123":{"beta_testing":false,"addons_port":9055,"preferred_path":"rhythm"}}}' | Set-Content $config
+          $before = (Get-FileHash $config).Hash
+          $capture = Join-Path $folder 'addons/rock-buddy/capture/capture.html'
+          if (!(Test-Path $capture)) { throw 'Old capture missing' }
+          $new = Install-DesktopVersion 'incoming/Rock-Buddy-1.12.0-x64-Setup.exe' '1.12.0'
+          if ($new.PSChildName -ne $old.PSChildName -or $new.UninstallString -ne $old.UninstallString) { throw 'Installation identity changed' }
+          if ((Get-FileHash $config).Hash -ne $before) { throw 'Synthetic saved session or preferences changed' }
+          if (!(Test-Path $capture) -or !(Test-Path "$folder/rock-buddy.exe") -or !(Test-Path "$folder/RockSniffer/RockSniffer.exe")) { throw 'Expected installed files missing' }
+          if (!(Select-String -Path "$folder/resources/app-update.yml" -SimpleMatch 'tnt-coders' -Quiet)) { throw 'Official feed missing' }
+          Write-Host 'Same install and uninstall identity, settings and synthetic session preserved, bundled OBS capture, reader and official update feed present.'
