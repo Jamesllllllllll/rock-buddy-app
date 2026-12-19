@@ -103,3 +103,107 @@ jobs:
             release/${{ inputs.installer }}/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 7
+
+  installed_upgrade:
+    if: github.event_name == 'workflow_dispatch' && inputs.installer == 'none' && github.ref == 'refs/heads/qa/rs-logs-1.12.1'
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [automatic, manual, removed, visible, legacy]
+    env:
+      SCENARIO: ${{ matrix.scenario }}
+    timeout-minutes: 8
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Get the published prior installer and pinned 1.12.1 production artifact
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh run download 50441483233 --repo "$env:GITHUB_REPOSITORY" --name rock-buddy-production-1.12.1 --dir incoming
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download the candidate' }
+          if ($env:SCENARIO -eq 'legacy') {
+            Invoke-WebRequest 'https://github.com/tnt-coders/rock-buddy-app/releases/download/v1.11.0/rock-buddy-Setup-1.11.0.exe' -OutFile old.exe
+            if ((Get-FileHash old.exe -Algorithm SHA256).Hash -ne 'd4d44c84b086627e07920648800d553d168d9176bc0400740158b5d932149263') { throw 'Legacy installer hash mismatch' }
+          } else {
+            Invoke-WebRequest 'https://github.com/tnt-coders/rock-buddy-app/releases/download/v1.12.0/Rock-Buddy-1.12.0-x64-Setup.exe' -OutFile old.exe
+            if ((Get-FileHash old.exe -Algorithm SHA256).Hash -ne '0112a7964168359b73fadd2576f45aa3b058ef4dcdafd51ceb5313269b9dde46') { throw 'Prior release hash mismatch' }
+          }
+          if ((Get-FileHash incoming/RS-Leaderboards-1.12.1-x64-Setup.exe -Algorithm SHA256).Hash -ne 'e0e702882f80017530340b9e8565a59e496456cc9cdf72761423606bb1a52015') { throw 'Stable candidate hash mismatch' }
+
+      - name: Install both versions in sequence and compare application identity and settings
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Install-DesktopVersion([string]$installer, [string]$version) {
+            $flags = @('/S')
+            if ($version -eq '1.12.1' -and $env:SCENARIO -notin @('manual','legacy')) { $flags += '--updated' }
+            if ($env:SCENARIO -eq 'visible' -and $version -eq '1.12.1') {
+              $process = Start-Process -FilePath (Resolve-Path $installer).Path -ArgumentList @('--updated','--force-run') -PassThru
+              $titles = @()
+              $end = (Get-Date).AddSeconds(90)
+              while (!$process.HasExited -and (Get-Date) -lt $end) {
+                $process.Refresh()
+                $title = $process.MainWindowTitle
+                if ($title -and $titles -notcontains $title) {
+                  Write-Host "Observed setup window title = $title"
+                  $titles += $title
+                }
+                Start-Sleep -Milliseconds 50
+              }
+              if (!$process.HasExited) { throw 'Visible setup timed out' }
+              if (!($titles -cmatch 'RS Leaderboards') -or ($titles -match 'rock[- ]buddy')) { throw "Unexpected setup titles $titles" }
+            } else {
+              $process = Start-Process -FilePath (Resolve-Path $installer).Path -ArgumentList $flags -PassThru -Wait
+            }
+            if ($process.ExitCode -ne 0) { throw "NSIS exit code $($process.ExitCode)" }
+            $entries = @(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -match '^(rock[- ]buddy|RS Leaderboards)' })
+            if ($entries.Count -ne 1) { throw "Expected one installation, found $($entries.Count)" }
+            if ($entries[0].DisplayVersion -ne $version) { throw "Unexpected version $($entries[0].DisplayVersion)" }
+            Write-Host "Verified installed desktop $version"
+            return $entries[0]
+          }
+          $oldVersion = if ($env:SCENARIO -eq 'legacy') { '1.11.0' } else { '1.12.0' }
+          $old = Install-DesktopVersion './old.exe' $oldVersion
+          $folder = Split-Path -Parent ($old.UninstallString.Split('"')[1])
+          $desktop = [Environment]::GetFolderPath('DesktopDirectory')
+          $programs = [Environment]::GetFolderPath('Programs')
+          $shell = New-Object -ComObject WScript.Shell
+          function Check-Link([string]$dir, [string]$name, [bool]$expected) {
+            $link = Join-Path $dir "$name.lnk"
+            if ((Test-Path -LiteralPath $link) -ne $expected) { throw "Expected $link present = $expected" }
+            if ($expected -and $shell.CreateShortcut($link).TargetPath -ne (Join-Path $folder 'rock-buddy.exe')) { throw "Wrong target $link" }
+            Write-Host "Verified $link present = $expected"
+          }
+          Check-Link $desktop 'rock-buddy' $true
+          Check-Link $programs 'rock-buddy' $true
+          if ($env:SCENARIO -eq 'removed') { Remove-Item -LiteralPath (Join-Path $desktop 'rock-buddy.lnk') }
+          $config = Join-Path $env:APPDATA 'rock-buddy/config.json'
+          $null = New-Item -Type Directory -Force -Path (Split-Path -Parent $config)
+          '{"auth_data":{"user_id":123,"api_key":"synthetic-only"},"user_data":{"123":{"beta_testing":false,"addons_port":9055,"preferred_path":"rhythm"}}}' | Set-Content $config
+          $before = (Get-FileHash $config).Hash
+          if ($env:SCENARIO -eq 'visible') { Remove-Item -LiteralPath $config }
+          $capture = Join-Path $folder 'addons/rock-buddy/capture/capture.html'
+          if (!(Test-Path $capture)) { throw 'Old capture missing' }
+          $new = Install-DesktopVersion 'incoming/RS-Leaderboards-1.12.1-x64-Setup.exe' '1.12.1'
+          foreach ($name in 'README.md','config.js') {
+            $file = Join-Path $folder "addons/rock-buddy/$name"
+            $content = Get-Content -LiteralPath $file -Raw
+            if ($content -notmatch 'RS Leaderboards' -or $content -match 'buddy') { throw "Unexpected branding in $name" }
+          }
+          Write-Host 'Verified installed OBS instructions and configuration.'
+          if ($new.DisplayName -cne 'RS Leaderboards') { throw "Unexpected name $($new.DisplayName)" }
+          Check-Link $desktop 'rock-buddy' $false
+          Check-Link $programs 'rock-buddy' $false
+          Check-Link $desktop 'RS Leaderboards' ($env:SCENARIO -ne 'removed')
+          Check-Link $programs 'RS Leaderboards' $true
+          if ($new.PSChildName -ne $old.PSChildName -or $new.UninstallString -ne $old.UninstallString) { throw 'Installation identity changed' }
+          if ($env:SCENARIO -ne 'visible' -and (Get-FileHash $config).Hash -ne $before) { throw 'Synthetic saved session or preferences changed' }
+          if (!(Test-Path $capture) -or !(Test-Path "$folder/rock-buddy.exe") -or !(Test-Path "$folder/RockSniffer/RockSniffer.exe")) { throw 'Expected installed files missing' }
+          if (!(Select-String -Path "$folder/resources/app-update.yml" -SimpleMatch 'tnt-coders' -Quiet)) { throw 'Official feed missing' }
+          if ($env:SCENARIO -ne 'visible') { Write-Host 'Settings and synthetic session preserved.' }
+          Write-Host 'Same install and uninstall identity, bundled OBS capture, reader and official update feed present.'
