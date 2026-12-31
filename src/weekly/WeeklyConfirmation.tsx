@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import type { SongInfo } from '../common/types';
+import type { SongInfo, WeeklyFileSong } from '../common/types';
+import { stringCount } from '../common/weekly-strings';
 import { useGameplay } from '../sniffer/Gameplay';
 import { isSongBrowser } from '../sniffer/overlay';
 import type { SnifferState } from '../sniffer/sniffer';
@@ -19,12 +20,17 @@ function version(value = '') {
 }
 
 // Reject an unrelated song or an incomplete copy before comparing it with the nomination.
-export function selection(chart: Chart, song?: SongInfo | null, stage = '') {
-    const same = (a: string, b: string) =>
-        a.trim().localeCompare(b.trim(), 'en', { sensitivity: 'base' }) === 0;
+export function selection(chart: Chart, song?: SongInfo | null, stage = ''): ReturnType<typeof matchChart> {
     if (!song || !isSongBrowser(stage)) {
         return { message: 'Select this song in Rocksmith’s song list.' };
     }
+    return matchChart(chart, song);
+}
+
+// Both nomination methods require the same chart identity and primary paths.
+export function matchChart(chart: Chart, song: WeeklyFileSong) {
+    const same = (a: string, b: string) =>
+        a.trim().localeCompare(b.trim(), 'en', { sensitivity: 'base' }) === 0;
     if (!same(chart.title, song.songName) || !same(chart.artist, song.artistName)) {
         return { differentSong: true, message: 'Select this song in Rocksmith’s song list.' };
     }
@@ -41,7 +47,14 @@ export function selection(chart: Chart, song?: SongInfo | null, stage = '') {
         if (matches?.length !== 1 || !matches[0].arrangementID || !matches[0].noteDataHash) {
             return { mismatch: true, message: 'This copy needs one standard Lead, Rhythm and Bass arrangement each.' };
         }
-        arrangements.push({ name, hash: matches[0].arrangementID, note_data_hash: matches[0].noteDataHash });
+        const count = stringCount(matches[0]);
+        if (!count) {
+            return { mismatch: true, message: 'Couldn’t check the string count. Choose the downloaded PSARC file.' };
+        }
+        if (count !== (name === 'Bass' ? 4 : 6)) {
+            return { mismatch: true, message: name + ' uses ' + count + ' strings. Weekly requires 6-string Lead and Rhythm and 4-string Bass.' };
+        }
+        arrangements.push({ name, hash: matches[0].arrangementID, note_data_hash: matches[0].noteDataHash, string_count: count });
     }
     if (!song.psarcFileHash || !song.songID) {
         return { message: 'Wait for Sniffer to finish reading this song.' };

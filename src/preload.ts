@@ -1,3 +1,4 @@
+import type { WeeklyFileSong } from './common/types';
 import type { ConnectionState, DesktopUpdateState, GameOverlayAppearance, GameOverlayState } from './ui/desktop-state';
 
 const { contextBridge, ipcRenderer } = require('electron');
@@ -68,6 +69,8 @@ export const API = {
     storeDelete: async (key: string) => ipcRenderer.invoke('store-delete', key),
 
     // Use native file pickers and filesystem helpers for local game data.
+    chooseNominationFile: (userId: number, chartId: number): Promise<{ song: WeeklyFileSong } | { error: string } | null> =>
+        ipcRenderer.invoke('choose-weekly-file', userId, chartId, 'nominate'),
     chooseWeeklyFile: (userId: number, chartId: number): Promise<{ fingerprint: string } | { error: string } | null> =>
         ipcRenderer.invoke('choose-weekly-file', userId, chartId),
     getPath: async (defaultPath: string) => ipcRenderer.invoke('get-path', defaultPath),

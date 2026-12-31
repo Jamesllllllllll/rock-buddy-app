@@ -12,6 +12,7 @@
         "start:staging": "npm run build && electron . --backend=staging",
         "start:local": "npm run build && electron . --backend=local",
         "preview:scores": "npm run build:renderer && node tooling/score-preview/server.cjs",
+        "prepackage:desktop": "dotnet publish tooling/weekly-reader -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:LangVersion=12.0 -o .generated/weekly-publish",
         "package:desktop": "npm run build:renderer:production && electron-builder --config electron-builder.release.cjs --win nsis --x64 --publish never",
         "build:renderer": "node tooling/clean-renderer.cjs && tsc && webpack --mode=development",
         "start:beta": "npm run build && electron . --backend=beta",

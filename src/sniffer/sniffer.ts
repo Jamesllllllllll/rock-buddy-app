@@ -1,3 +1,4 @@
+import { stringCount } from '../common/weekly-strings';
 import { BoardCache } from './boards';
 import { Rocksmith } from './rocksmith';
 import { Rocksniffer } from './rocksniffer';
@@ -1178,6 +1179,9 @@ export class Sniffer {
             const hash = arrangement['arrangementID'];
             arrangementData['hash'] = hash;
             arrangementData['note_data_hash'] = arrangement['noteDataHash'];
+            if (!arrangement.isAlternateArrangement && !arrangement.isBonusArrangement) {
+                arrangementData['string_count'] = stringCount(arrangement);
+            }
 
             // Get the name of the arrangement
             availablePaths.forEach((path) => {

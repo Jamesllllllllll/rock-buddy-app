@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
 const { BoardCache } = require('tsx/cjs/api').require('../src/sniffer/boards.ts', __filename);
+const { stringCount } = require('tsx/cjs/api').require('../src/common/weekly-strings.ts', __filename);
 
 // Exercise the actual sniffer loop with an unresolved server sync and a working local reader.
 function loadSniffer(api = {}) {
@@ -13,7 +14,7 @@ function loadSniffer(api = {}) {
     }).outputText;
     vm.runInNewContext(source, {exports,Date,clearInterval,
         window:{sessionStorage:{getItem:()=>'{"user_id":1}'},api:{setGameplayActive(){}, storeGet: async () => null, ...api}},
-        require:()=>({ BoardCache,
+        require:()=>({ BoardCache, stringCount,
             approxEqual: (a, b, tolerance = 0.0001) => Math.abs(a - b) <= tolerance,
             getAvailablePaths: arrangements => arrangements,
             logMessage(){}, showExclusive(){}, showError:error=>assert.fail(String(error)),

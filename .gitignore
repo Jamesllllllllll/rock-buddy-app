@@ -9,3 +9,6 @@ rock_buddy_log*.txt
 
 /tests/extended-range-tuning/bin/
 /tests/extended-range-tuning/obj/
+
+/tooling/weekly-reader/bin/
+/tooling/weekly-reader/obj/

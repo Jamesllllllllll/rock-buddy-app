@@ -25,6 +25,8 @@ module.exports = {
     files: ['src/**/*', 'dist/**/*', 'images/**/*', 'media/**/*', 'package.json'],
     extraFiles: [
         { from: '.generated/rocksniffer-release', to: 'RockSniffer' },
+        // Share RockSniffer's identical self-contained runtime and pinned dependencies.
+        { from: '.generated/weekly-publish', to: 'RockSniffer', filter: ['WeeklyReader.exe', 'WeeklyReader.dll', 'WeeklyReader.deps.json', 'WeeklyReader.runtimeconfig.json'] },
         ...base.extraFiles.slice(1),
     ],
     nsis: { ...base.nsis, shortcutName: productName, uninstallDisplayName: productName, runAfterFinish: true },

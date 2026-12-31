@@ -938,7 +938,7 @@ function selectedSong(artistName: string, songName: string, version = '1.0') {
             albumYear: 2026, songLength: 180, albumArt: '', toolkit: { author: 'Charter', version },
             arrangements: ['Lead', 'Rhythm', 'Bass'].map(type => ({
                 type, arrangementID: type + '-id', noteDataHash: type + '-notes',
-                isAlternateArrangement: false, isBonusArrangement: false,
+                isAlternateArrangement: false, isBonusArrangement: false, tuning: { OpenStringPitches: null },
             })),
         },
     };
@@ -1435,4 +1435,58 @@ test('Weekly badges on a profile include participation and separate podiums', as
     await screen.findByText('Participation');
     assert.ok(screen.getByText('Gold Lead').isConnected);
     assert.ok(screen.getByText('Bronze Bass').isConnected);
+});
+
+test('nominate a standard PC file without Rocksmith and sync only after confirmation', async t => {
+    const reader = mockSniffer({ song: null, error: 'Waiting for Rocksmith...' });
+    t.after(reader.restore);
+    const backend = window.api.requestBackend;
+    const chart = { id: 42, artist: 'Band', title: 'Track', version: '1', missing: [], support: 0 };
+    const accepted = selectedSong('Band', 'Track').song;
+    const other = selectedSong('Other', 'Track').song;
+    const extended = { ...accepted, arrangements: accepted.arrangements.map(a =>
+        a.type === 'Lead' ? { ...a, tuning: { OpenStringPitches: [1, 2, 3, 4, 5, 6, 7] } } : a) };
+    const choices = [null, { song: other }, { song: extended }, { song: accepted }];
+    const writes: any[] = [];
+    window.api.chooseNominationFile = async () => choices.shift() ?? null;
+    window.api.requestBackend = async (url, payload) => {
+        if (url.endsWith('sniffer_sync.php')) {
+            writes.push(payload);
+            return { success: true, weekly_receipt: { signature: 'file-sync', at: 1000 } };
+        }
+        if (!url.endsWith('weekly.php')) return backend(url, payload);
+        if (payload.action === 'resolve') return { chart, preview: 'candidate' };
+        if (payload.action === 'nominate') {
+            writes.push(payload);
+            return { success: true };
+        }
+        const next = Date.now() + 60000;
+        return { now: Date.now(), next, first: next + 60000, opens: 0, ballot: [], board: null,
+            nominations: [], nominationsRemaining: writes.length ? 1 : 2 };
+    };
+    render(<MemoryRouter initialEntries={['/weekly']}><App /></MemoryRouter>);
+    fireEvent.change(await screen.findByLabelText('Ignition link or ID'), { target: { value: '42' } });
+    fireEvent.click(screen.getByText('Check chart'));
+    const choose = await screen.findByText('Choose PSARC file');
+    fireEvent.click(choose);
+    await waitFor(() => assert.equal(choose.hasAttribute('disabled'), false));
+    fireEvent.click(choose);
+    await screen.findByText(/Different song\./);
+    fireEvent.click(screen.getByText('Choose another file'));
+    await screen.findByText(/Lead uses 7 strings/);
+    assert.ok(!screen.queryByText('Confirm nomination'));
+    fireEvent.click(screen.getByText('Choose another file'));
+    await screen.findByText(/Chart details match/);
+    assert.equal(writes.length, 0);
+    fireEvent.click(screen.getByText('Confirm nomination'));
+    await screen.findByText('Song nominated.');
+    await screen.findByText('1 left this week');
+    assert.equal(writes.length, 2);
+    assert.equal(writes[0].lurk_mode, true);
+    assert.equal(writes[0].weekly_selection, true);
+    assert.equal(writes[0].song_data.arrangements['Bass-id'].string_count, 4);
+    assert.equal(writes[0].song_data.albumArt, undefined);
+    assert.equal(writes[1].receipt.signature, 'file-sync');
+    assert.equal(writes[1].preview, 'candidate');
+    assert.deepEqual(writes[1].selection.arrangements.map((a: any) => a.string_count), [6, 6, 4]);
 });

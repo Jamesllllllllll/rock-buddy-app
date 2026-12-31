@@ -1,52 +1,50 @@
+const { execFile } = require('node:child_process');
 const { createHash } = require('node:crypto');
-const { open } = require('node:fs/promises');
 const { extname } = require('node:path');
 
-// Match the bundled RockSniffer PSARCUtil.GetFileHash byte for byte. Read the
-// original file in bounded chunks without extracting, copying or saving it.
-async function compareFingerprint(path, userId, chartId) {
-    const invalid = { error: 'Choose a downloaded .psarc file for PC.' };
-    if (extname(path).toLowerCase() !== '.psarc') {
-        return invalid;
-    }
-
-    const file = await open(path, 'r');
-    try {
-        const before = await file.stat();
-        if (!before.isFile() || before.size < 32) {
-            return invalid;
+// Only the scoped comparison value leaves the main process for community checks.
+function compareFingerprint(song, userId, chartId) {
+    const counts = [];
+    for (const name of ['Lead', 'Rhythm', 'Bass']) {
+        const primary = song.arrangements.filter(a =>
+            a.type === name && !a.isAlternateArrangement && !a.isBonusArrangement);
+        if (primary.length !== 1 || primary[0].stringCount !== (name === 'Bass' ? 4 : 6)) {
+            return { error: 'Weekly requires standard 6-string Lead, 6-string Rhythm and 4-string Bass.' };
         }
+        counts.push(primary[0].stringCount);
+    }
+    const fingerprint = createHash('sha256')
+        .update(JSON.stringify(['weekly-file', userId, chartId, song.psarcFileHash, counts]))
+        .digest('hex');
+    return { fingerprint };
+}
 
-        const digest = createHash('md5');
-        const buffer = Buffer.alloc(64 * 1024);
-        let total = 0;
-        while (total < before.size) {
-            const { bytesRead } = await file.read(buffer, 0, Math.min(buffer.length, before.size - total));
-            if (!bytesRead || (total === 0 && buffer.toString('latin1', 0, 4) !== 'PSAR')) {
-                return invalid;
+// A new nomination needs the same metadata as a Sniffer sync. Pass the path
+// on stdin so it never appears on a command line or in diagnostics.
+function readChart(path, executable) {
+    const invalid = { error: 'Couldn’t read this chart. Choose a complete PC .psarc download from Ignition.' };
+    if (extname(path).toLowerCase() !== '.psarc') return invalid;
+
+    return new Promise(resolve => {
+        const reader = execFile(executable, [], {
+            windowsHide: true, timeout: 30000, maxBuffer: 65536,
+            env: { ...process.env, DOTNET_GCHeapHardLimit: '18000000' },
+        }, (error, stdout) => {
+            if (error) return resolve(invalid);
+            try {
+                resolve({ song: JSON.parse(stdout) });
+            } catch {
+                resolve(invalid);
             }
-            digest.update(buffer.subarray(0, bytesRead));
-            total += bytesRead;
-        }
-
-        const after = await file.stat();
-        if (before.size !== after.size || before.mtimeMs !== after.mtimeMs) {
-            return { error: 'The file changed. Wait for the download to finish and choose it again.' };
-        }
-
-        // Only this account- and nomination-specific value leaves the main process.
-        const fingerprint = createHash('sha256')
-            .update(JSON.stringify(['weekly-file', userId, chartId, digest.digest('base64')]))
-            .digest('hex');
-        return { fingerprint };
-    } finally {
-        await file.close();
-    }
+        });
+        reader.stdin.on('error', () => resolve(invalid));
+        reader.stdin.end(path, 'utf8');
+    });
 }
 
 // The renderer cannot supply a path. Keep native errors and filenames out of
 // the renderer, logs and API, even if the chosen file vanishes before reading.
-async function chooseWeeklyFile(dialog, win, userId, chartId) {
+async function chooseWeeklyFile(dialog, win, userId, chartId, read, purpose) {
     try {
         const result = await dialog.showOpenDialog(win, {
             title: 'Choose the PC chart from Ignition',
@@ -56,10 +54,12 @@ async function chooseWeeklyFile(dialog, win, userId, chartId) {
         if (result.canceled || !result.filePaths.length) {
             return null;
         }
-        return await compareFingerprint(result.filePaths[0], userId, chartId);
+        const chart = await read(result.filePaths[0]);
+        if ('error' in chart || purpose === 'nominate') return chart;
+        return compareFingerprint(chart.song, userId, chartId);
     } catch {
         return { error: 'Couldn’t read this file. Check the download and try again.' };
     }
 }
 
-module.exports = { chooseWeeklyFile };
+module.exports = { chooseWeeklyFile, readChart };

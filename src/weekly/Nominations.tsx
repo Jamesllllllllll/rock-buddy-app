@@ -42,7 +42,7 @@ function Status({ chart, now, onVerify, locked }: {
         month: 'short', day: 'numeric', timeZone: 'America/Toronto',
     });
     return (
-        <span className="chart-status eligible" title="Another player confirmed the same version in Rocksmith.">
+        <span className="chart-status eligible" title="Another player confirmed the same version.">
             <span>Community verified{returns && <small>Returns {returns}</small>}</span>
         </span>
     );

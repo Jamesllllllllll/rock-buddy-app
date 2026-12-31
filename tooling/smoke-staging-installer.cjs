@@ -31,6 +31,13 @@ const product = beta ? 'Beta' : 'Staging';
         ], { stdio: 'inherit', timeout: 15000 });
     }
     assert.equal(result.status, 0, 'NSIS install must succeed');
+    // Launch the installed reader and check that invalid input is rejected silently.
+    const reader = spawnSync(path.join(install, 'RockSniffer', 'WeeklyReader.exe'), [], {
+        input: process.execPath, encoding: 'utf8', timeout: 15000,
+    });
+    assert.equal(reader.status, 1, 'Weekly reader should reject non-chart input');
+    assert.equal(reader.stdout, '');
+    assert.equal(reader.stderr, '');
     const asar = path.join(install, 'resources/app.asar');
     const metadata = JSON.parse(extractFile(asar, 'package.json'));
     assert.equal(metadata.name, production ? 'rock-buddy' : `rock-buddy-${channel}`);

@@ -5,6 +5,11 @@ import { useDesktopState } from './useDesktopState';
 
 // These notes describe the code bundled with this installer, including beta builds.
 const currentChanges = [
+    'Weekly requires standard 6-string Lead and Rhythm and 4-string Bass. Extended-range charts still count toward regular leaderboards.',
+    'Nominate a Weekly song without opening Rocksmith. Paste the Ignition link or ID, choose the latest PC PSARC and confirm. You can still use Sniffer.',
+];
+
+const version1130 = [
     'Nominate up to two songs a week in Sniffer. Another player must confirm the same version before the draw.',
     'Play the winning chart on standard Lead, Rhythm or Bass. New verified runs compete on a separate weekly leaderboard.',
     'Add one OBS Browser Source and customize it with editable presets, a dark default theme or your own CSS.',
@@ -30,6 +35,7 @@ const version1120 = [
 // Summaries from the official GitHub release notes; missing versions are omitted.
 // https://github.com/tnt-coders/rsleaderboards-app/releases
 const previousReleases = [
+    { version: '1.13.0', changes: version1130 },
     {
         version: '1.12.1',
         changes: ['Windows setup, the app and shortcuts now use the RS Leaderboards name.'],

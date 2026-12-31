@@ -14,7 +14,7 @@ const { createDesktopUpdates, updatesEnabled } = require('./desktop-updates');
 const { createSupportCheckout } = require('./support-checkout');
 const { isSupportLocation } = require('./support-link');
 const { restoreWindowState, trackWindowState, applyWindowSize } = require('./window-state');
-const { chooseWeeklyFile } = require('./weekly-file');
+const { chooseWeeklyFile, readChart } = require('./weekly-file');
 const { createGameOverlay } = require('./game-overlay');
 const { createRocksmithWindowBounds } = require('./rocksmith-window');
 const { MINIMUM_SIZE } = require('./window-size');
@@ -596,13 +596,17 @@ function createWindow() {
     });
 
     // A local file check belongs to the signed-in account that opened the picker.
-    ipcMain.handle('choose-weekly-file', async (event, userId, chartId) => {
+    ipcMain.handle('choose-weekly-file', async (event, userId, chartId, purpose) => {
         const active = () => !win.isDestroyed() && event.sender === win.webContents &&
             store.get('auth_data')?.user_id === userId;
         if (!Number.isSafeInteger(userId) || !Number.isSafeInteger(chartId) || chartId < 1 || !active()) {
             return null;
         }
-        const result = await chooseWeeklyFile(dialog, win, userId, chartId);
+        const directory = app.isPackaged
+            ? path.join(path.dirname(process.execPath), 'RockSniffer')
+            : path.join(app.getAppPath(), '.generated', 'weekly-reader');
+        const reader = path.join(directory, process.platform === 'win32' ? 'WeeklyReader.exe' : 'WeeklyReader');
+        const result = await chooseWeeklyFile(dialog, win, userId, chartId, file => readChart(file, reader), purpose);
         return active() ? result : null;
     });
 

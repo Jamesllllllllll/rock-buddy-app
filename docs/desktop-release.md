@@ -442,7 +442,12 @@ Manual Snort, profile changes and verified submissions refresh affected scores.
 
 For Weekly acceptance, use the updated site and two different accounts.
 Install only the current PC download, since different copies may share a
-song key. Paste the Ignition link or ID in Weekly, then continue in Sniffer.
+song key. Paste the Ignition link or ID in Weekly. With Rocksmith closed, choose
+the current PC PSARC, confirm the metadata matches and submit the nomination.
+Only chart metadata and fingerprints are sent after confirmation. Check that
+cancelling, an unrelated chart or a 7-string Lead alongside a 6-string Rhythm
+and 4-string Bass cannot submit. Alternate and bonus arrangements do not count.
+Repeat with a different song using Continue in Sniffer.
 Try an older version and an unrelated menu before confirming the intended
 selection. A new nomination should be visible immediately and stay out of
 the draw until another player uses Verify match with the same download.

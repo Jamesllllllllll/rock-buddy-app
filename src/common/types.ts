@@ -26,6 +26,8 @@ export interface SongInfo {
     arrangements?: {
         arrangementID: string;
         noteDataHash: string;
+        stringCount?: number;
+        tuning?: { OpenStringPitches?: number[] | null };
         type: string;
         isAlternateArrangement: boolean;
         isBonusArrangement: boolean;
@@ -38,6 +40,8 @@ export interface SongInfo {
     songLength: number;
     toolkit: { version: string; author: string };
 }
+
+export type WeeklyFileSong = Omit<SongInfo, 'albumArt' | 'songLength'>;
 
 export interface LiveFeed {
     active: boolean;

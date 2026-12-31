@@ -9,6 +9,7 @@ import { useResource } from '../ui/useResource';
 import { Feedback } from '../ui/Feedback';
 import { useAction } from '../ui/useAction';
 import { Cover } from './Cover';
+import { NominationActions } from './NominationActions';
 import { type Chart, ChartDetails, Nominations, paths } from './Nominations';
 
 type Preview = { chart: Chart; preview: string };
@@ -557,8 +558,6 @@ export function WeeklyPage() {
                                 <ChartDetails chart={preview} now={data.now} />
                             </div>
                             <div className="preview-actions">
-                                <span>Select the current Ignition download in Rocksmith, then confirm in Sniffer.
-                                    You may have an older copy installed.</span>
                                 {year && year < 2025 && (
                                     <p>
                                         This chart may predate the{' '}
@@ -575,16 +574,24 @@ export function WeeklyPage() {
                                         .
                                     </p>
                                 )}
-                                <button
-                                    className="btn-primary"
-                                    disabled={locked}
-                                    onClick={() => {
+                                <NominationActions
+                                    key={auth.user_id + ':' + preview.id}
+                                    intent={{ action: 'nominate', url, chart: preview, preview: review.preview }}
+                                    locked={locked}
+                                    onSniffer={() => {
                                         setWeekly({ action: 'nominate', url, chart: preview, preview: review.preview });
                                         navigate('/sniffer');
                                     }}
-                                >
-                                    Continue in Sniffer
-                                </button>
+                                    onNominated={() => {
+                                        editLink('');
+                                        setOffset(0);
+                                        setNotice('Song nominated.');
+                                        void client.invalidateQueries({
+                                            queryKey: ['resource'],
+                                            predicate: q => String(q.queryKey[1]).startsWith('weekly:'),
+                                        });
+                                    }}
+                                />
                             </div>
                         </section>
                     )}
@@ -617,8 +624,8 @@ function WeeklyRules() {
                     <h2>Nominate a song</h2>
                     <p>
                         Nominate up to <strong>two songs per week</strong>. PC charts must include
-                        standard Lead, Rhythm and Bass. Paste the Ignition link, select the current download
-                        in Rocksmith and confirm in Sniffer. Another player must verify the same version
+                        6-string Lead, 6-string Rhythm and 4-string Bass on the standard arrangements. Enter an Ignition link or ID, then choose the latest PC
+                        file or confirm the song in Sniffer. Another player must verify the same version
                         before the draw. Duplicates and past winners are ineligible.
                     </p>
                 </li>
