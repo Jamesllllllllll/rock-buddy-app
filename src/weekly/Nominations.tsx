@@ -33,8 +33,8 @@ function Status({ chart, now, onVerify, locked }: {
         if (chart.own) return <span className="chart-status">Awaiting verification</span>;
         return (
             <button className="chart-verify" disabled={locked} onClick={onVerify}
-                aria-label={'Verify version of ' + chart.title + ' by ' + chart.artist}>
-                Verify version
+                aria-label={'Verify match for ' + chart.title + ' by ' + chart.artist}>
+                Verify match
             </button>
         );
     }

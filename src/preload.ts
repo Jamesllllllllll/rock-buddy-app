@@ -68,6 +68,8 @@ export const API = {
     storeDelete: async (key: string) => ipcRenderer.invoke('store-delete', key),
 
     // Use native file pickers and filesystem helpers for local game data.
+    chooseWeeklyFile: (userId: number, chartId: number): Promise<{ fingerprint: string } | { error: string } | null> =>
+        ipcRenderer.invoke('choose-weekly-file', userId, chartId),
     getPath: async (defaultPath: string) => ipcRenderer.invoke('get-path', defaultPath),
     getSFXFilePath: async (defaultPath: string) => ipcRenderer.invoke('get-sfx-file-path', defaultPath),
     directoryExists: async (path: string) => ipcRenderer.invoke('directory-exists', path),

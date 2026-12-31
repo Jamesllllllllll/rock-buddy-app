@@ -14,6 +14,7 @@ const { createDesktopUpdates, updatesEnabled } = require('./desktop-updates');
 const { createSupportCheckout } = require('./support-checkout');
 const { isSupportLocation } = require('./support-link');
 const { restoreWindowState, trackWindowState, applyWindowSize } = require('./window-state');
+const { chooseWeeklyFile } = require('./weekly-file');
 const { createGameOverlay } = require('./game-overlay');
 const { createRocksmithWindowBounds } = require('./rocksmith-window');
 const { MINIMUM_SIZE } = require('./window-size');
@@ -592,6 +593,17 @@ function createWindow() {
     // Delete persistent data
     ipcMain.handle('store-delete', (event, key) => {
         store.delete(key);
+    });
+
+    // A local file check belongs to the signed-in account that opened the picker.
+    ipcMain.handle('choose-weekly-file', async (event, userId, chartId) => {
+        const active = () => !win.isDestroyed() && event.sender === win.webContents &&
+            store.get('auth_data')?.user_id === userId;
+        if (!Number.isSafeInteger(userId) || !Number.isSafeInteger(chartId) || chartId < 1 || !active()) {
+            return null;
+        }
+        const result = await chooseWeeklyFile(dialog, win, userId, chartId);
+        return active() ? result : null;
     });
 
     // Get a path on the system

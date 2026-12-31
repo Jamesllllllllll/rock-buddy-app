@@ -598,3 +598,78 @@
     .chart-tools { grid-row: 1 / 4; flex-direction: column; align-self: start; }
     .chart-paths, .chart-status, .chart-verify { grid-column: -3 / -1; }
 }
+
+.weekly-page.verify-match {
+    max-width: 760px;
+    text-align: left;
+}
+.verify-match .weekly-heading {
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+}
+.match-listing, .match-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+.match-listing {
+    --cover-size: 58px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--rule);
+}
+.match-listing > div {
+    flex: 1 1 210px;
+    overflow-wrap: anywhere;
+}
+.match-listing h2 {
+    margin: 0 0 4px;
+    font-size: 20px;
+}
+.match-listing span, .match-loaded, .match-actions span {
+    color: var(--quiet);
+    font-size: 14px;
+}
+.verify-match ol {
+    margin: 20px 0;
+    padding-left: 22px;
+    line-height: 1.55;
+    font-size: 15px;
+}
+.verify-match li { padding: 3px 0 3px 4px; }
+.verify-match li::marker { font-weight: 700; color: var(--accent); }
+.match-result {
+    min-height: 154px;
+    padding: 18px 20px;
+    background: var(--board);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow-wrap: anywhere;
+    box-sizing: border-box;
+}
+.match-loaded { margin-bottom: 10px; }
+.match-result strong { font-size: 18px; }
+.match-result p { margin: 6px 0 14px; font-size: 14px; line-height: 1.4; }
+.match-success { color: var(--rhythm); }
+.match-warning { color: var(--waiting); }
+
+.match-file-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px 18px;
+    flex-wrap: wrap;
+}
+.match-file-actions span {
+    flex: 1 1 260px;
+    font-size: 14px;
+    line-height: 1.45;
+    color: var(--quiet);
+}
+.match-file-actions + [role="status"]:not(:empty) {
+    border-top: 1px solid var(--rule);
+    margin-top: 16px;
+    padding-top: 16px;
+}
+.match-result:has(.match-file-actions) { min-height: 0; }
+.verify-match .match-method { margin-top: 14px; color: var(--accent); }

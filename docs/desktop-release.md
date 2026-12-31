@@ -445,9 +445,19 @@ Install only the current PC download, since different copies may share a
 song key. Paste the Ignition link or ID in Weekly, then continue in Sniffer.
 Try an older version and an unrelated menu before confirming the intended
 selection. A new nomination should be visible immediately and stay out of
-the draw until another player uses Verify version with the same download.
-Check that verification works after spending both nomination slots. A manual
-Snort refreshes an expired selection. Once that song wins, verify that only
+the draw until another player uses Verify match with the same download.
+With Rocksmith closed, open the linked Ignition page and download the PC
+chart. Check cancellation, a wrong PSARC and the correct file. Only the
+account and nomination specific fingerprint goes to the site with the
+authenticated check. Confirm that the file, name and path stay local.
+Only a match should offer Confirm match. A mismatch report goes to moderators
+without changing the nomination or its eligibility. An expired file check
+requires choosing the file again.
+
+Also try the optional in-game check with an unrelated song and a different
+copy, then switch back to the right file. Verify both methods still work
+after spending both nomination slots. A manual Snort refreshes an expired
+in-game selection. Once that song wins, verify that only
 the approved version shows Weekly Challenge on the standard paths in
 Sniffer and OBS, even when switching between identically titled files.
 

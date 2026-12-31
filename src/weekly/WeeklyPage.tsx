@@ -140,7 +140,7 @@ export function WeeklyPage() {
     const [winningWeek, setWinningWeek] = useState<number>();
     const [path, setPath] = useState('Lead');
     const [page, setPage] = useState(0);
-    const [offset, setOffset] = useState(0);
+    const [offset, setOffset] = useState<number>(arrival?.offset ?? 0);
     const [url, setUrl] = useState('');
     const [review, setReview] = useState<Preview>();
     const preview = review?.chart;
@@ -594,8 +594,10 @@ export function WeeklyPage() {
                         locked={locked}
                         now={data.now}
                         onVerify={chart => {
-                            setWeekly({ action: 'confirm_version', chart });
-                            navigate('/sniffer');
+                            setWeekly(undefined);
+                            navigate('/weekly/verify', {
+                                state: { action: 'confirm_version', chart, offset, userId: auth.user_id },
+                            });
                         }}
                         onReport={(chart, issue) => submit({ action: 'report', id: chart.id, issue }, 'Report sent.')}
                         onVote={chart => submit({ action: 'upvote', id: chart.id, enabled: !chart.mine }, '')}

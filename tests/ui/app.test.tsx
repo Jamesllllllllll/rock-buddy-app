@@ -105,7 +105,7 @@ function mockSniffer(initial: Partial<SnifferState>) {
     // Send successive reader snapshots through the same subscription as the desktop.
     Sniffer.create = async () => ({
         getSnapshot: () => state,
-        weeklyReceipt: () => ({ at: Date.now(), signature: 'player-sync' }),
+        weeklyReceipt: () => ({ at: 12345, signature: 'player-sync' }),
         readWeeklySong: async () => ({ song: state.song, stage: state.gameStage }),
         subscribe(listener: () => void) {
             listeners.add(listener);
@@ -1120,7 +1120,58 @@ test('Weekly preview lets an older chart through and votes for the intended roun
     assert.ok(sent.some(p => p.action === 'vote' && p.id === 72 && p.start === next));
 });
 
-test('Another player confirms in Sniffer after using both nominations', async t => {
+test('a local PSARC can be checked, corrected and confirmed without a game or a history sync', async t => {
+    const reader = mockSniffer({ song: null, error: 'Waiting for Rocksmith...' });
+    t.after(reader.restore);
+    const backend = window.api.requestBackend;
+    const next = Date.now() + 100000;
+    const sent: any[] = [];
+    const choices = [null, { error: 'Unreadable file.' }, { fingerprint: 'different' }, { fingerprint: 'current' }];
+    const receipt = { at: 12345, signature: 'one-file' };
+    const picks: number[][] = [];
+    window.api.chooseWeeklyFile = async (user, chart) => {
+        picks.push([user, chart]);
+        return choices.shift() ?? null;
+    };
+    window.api.requestBackend = async (url, payload) => {
+        if (!url.endsWith('weekly.php')) return backend(url, payload);
+        if (payload.action === 'state') {
+            const chart = { id: 42, artist: 'Band', title: 'Track', missing: [], support: 4,
+                communityVerified: sent.some(p => p.action === 'confirm_file') };
+            return { now: Date.now(), next, first: next + 100000, opens: 0, ballot: [], board: null,
+                nominationsRemaining: 0, nominations: [chart] };
+        }
+        sent.push(payload);
+        if (payload.action === 'check_file') {
+            return payload.fingerprint === 'current' ? { matched: true, receipt } : { matched: false };
+        }
+        return { success: true };
+    };
+    render(<MemoryRouter initialEntries={['/weekly']}><App /></MemoryRouter>);
+    fireEvent.click(await screen.findByText('Verify match'));
+    await screen.findByText(/won’t store or upload your PSARC file/);
+    const choose = await screen.findByText('Choose PSARC file');
+    fireEvent.click(choose);
+    await waitFor(() => assert.equal(choose.hasAttribute('disabled'), false));
+    fireEvent.click(choose);
+    await screen.findByText('Unreadable file.');
+    assert.equal(sent.length, 0);
+    fireEvent.click(choose);
+    await screen.findByText('Version doesn’t match');
+    assert.equal(screen.queryByText('Confirm match') === null, true);
+    fireEvent.click(screen.getByText('Choose another file'));
+    await screen.findByText('Version matches');
+    assert.equal(sent.length, 2);
+    assert.deepEqual(picks, Array(4).fill([1, 42]));
+    assert.deepEqual(Object.keys(sent[1]).sort(), ['action', 'auth_data', 'fingerprint', 'id', 'version']);
+    fireEvent.click(screen.getByText('Confirm match'));
+    await screen.findByText('Community verified');
+    assert.deepEqual(sent.map(p => p.action), ['check_file', 'check_file', 'confirm_file']);
+    assert.deepEqual(sent[2].receipt, receipt);
+    assert.equal(sent[2].fingerprint, undefined);
+});
+
+test('Another player checks the match before confirming after using both nominations', async t => {
     const reader = mockSniffer(selectedSong('Band', 'Track'));
     t.after(reader.restore);
     const backend = window.api.requestBackend;
@@ -1129,6 +1180,7 @@ test('Another player confirms in Sniffer after using both nominations', async t 
     const sent: any[] = [];
     window.api.requestBackend = async (url, payload) => {
         if (!url.endsWith('weekly.php')) return backend(url, payload);
+        if (payload.action === 'check_version') return { matched: true };
         if (payload.action === 'confirm_version') {
             sent.push(payload);
             verified = true;
@@ -1140,18 +1192,81 @@ test('Another player confirms in Sniffer after using both nominations', async t 
             nominationsRemaining: 0, nominations: [chart] };
     };
     render(<MemoryRouter initialEntries={['/weekly']}><App /></MemoryRouter>);
-    fireEvent.click(await screen.findByText('Verify version'));
+    fireEvent.click(await screen.findByText('Verify match'));
+    fireEvent.click(await screen.findByText('Check a song in Rocksmith instead'));
     await screen.findByText(/Ignition lists Uploader/);
-    fireEvent.click(await screen.findByText('Cancel'));
+    await screen.findByText('Version matches');
+    const links: string[] = [];
+    window.api.openExternalLink = link => { links.push(link); };
+    fireEvent.click(screen.getByText(/Open in Ignition/));
+    assert.equal(links[0], 'https://ignition4.customsforge.com/cdlc/42');
+    fireEvent.click(await screen.findByText('Back to nominations'));
     assert.equal(sent.length, 0);
-    fireEvent.click(await screen.findByText('Verify version'));
-    fireEvent.click(await screen.findByText('Confirm version'));
+    fireEvent.click(await screen.findByText('Verify match'));
+    fireEvent.click(await screen.findByText('Check a song in Rocksmith instead'));
+    fireEvent.click(await screen.findByText('Confirm match'));
+    await screen.findByText('Version verified.');
     await screen.findByText('Community verified');
     assert.equal(sent.length, 1);
     assert.equal(sent[0].id, 42);
     assert.equal(sent[0].selection.psarc_hash, 'selected-file');
-    assert.equal(screen.queryByText('Verify version') === null, true);
+    assert.equal(screen.queryByText('Verify match') === null, true);
     assert.equal(/psarc|hash/i.test(document.body.textContent ?? ''), false);
+});
+
+test('Verify match tracks corrections, ignores a late result and reports a mismatch only on request', async t => {
+    const reader = mockSniffer({ song: null });
+    t.after(reader.restore);
+    const backend = window.api.requestBackend;
+    const sent: any[] = [];
+    const next = Date.now() + 100000;
+    let finish!: (result: { matched: boolean }) => void;
+    const delayed = new Promise<{ matched: boolean }>(resolve => { finish = resolve; });
+
+    window.api.requestBackend = async (url, payload) => {
+        if (!url.endsWith('weekly.php')) return backend(url, payload);
+        if (payload.action === 'state') {
+            const chart = { id: 42, artist: 'Band', title: 'Track', version: '1', missing: [], support: 4 };
+            return { now: Date.now(), next, first: next + 100000, opens: 0, ballot: [], board: null,
+                nominationsRemaining: 2, nominations: [chart] };
+        }
+        sent.push(payload);
+        if (payload.action === 'check_version') {
+            if (sent.length === 1) return delayed;
+            return { matched: payload.selection.psarc_hash === 'selected-file' };
+        }
+        return { success: true };
+    };
+
+    render(<MemoryRouter initialEntries={['/weekly']}><App /></MemoryRouter>);
+    fireEvent.click(await screen.findByText('Verify match'));
+    fireEvent.click(await screen.findByText('Check a song in Rocksmith instead'));
+    await screen.findByText('Waiting for a song');
+    reader.update(selectedSong('Other', 'Track'));
+    await screen.findByText('Different song selected');
+    assert.equal(screen.queryByText('Report mismatch') === null, true);
+    reader.update(selectedSong('Band', 'Track', '0.9'));
+    await screen.findByText('Version doesn’t match');
+    assert.equal(sent.length, 0);
+
+    reader.update(selectedSong('Band', 'Track'));
+    await screen.findByText('Checking this version…');
+    const other = selectedSong('Band', 'Track');
+    other.song.psarcFileHash = 'different-file';
+    reader.update(other);
+    await screen.findByText('Version doesn’t match');
+    await act(async () => finish({ matched: true }));
+    assert.equal(screen.queryByText('Confirm match') === null, true);
+    assert.equal(sent.length, 2);
+
+    reader.update(selectedSong('Band', 'Track'));
+    await screen.findByText('Version matches');
+    assert.equal(screen.queryByText('Report mismatch') === null, true);
+    reader.update(other);
+    fireEvent.click(await screen.findByText('Report mismatch'));
+    await screen.findByText('Mismatch reported for review.');
+    assert.deepEqual(sent.filter(p => p.action !== 'check_version').map(p => [p.action, p.id, p.issue]),
+        [['report', 42, 'chart']]);
 });
 
 test('A nomination keeps its vote button when gaining and losing a place', async () => {
@@ -1183,7 +1298,7 @@ test('A nomination keeps its vote button when gaining and losing a place', async
     assert.ok(screen.queryByRole('button', { name: /Upvote for First/ }) === null);
     assert.equal(screen.getByText('Yours').parentElement?.textContent, 'Yours4');
     assert.ok(screen.queryByText('Incomplete') === null);
-    assert.ok(screen.getByText('Verify version').isConnected);
+    assert.ok(screen.getByText('Verify match').isConnected);
     assert.ok(screen.getByText('Awaiting verification').isConnected);
 
     fireEvent.click(button);
