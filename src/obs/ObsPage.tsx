@@ -8,7 +8,7 @@ import { columns, defaults, displayData, frame, palettes, sample, type Settings 
 type Options = {
     settings: Settings;
     change: (patch: Partial<Settings>) => void;
-    file?: string;
+    sourceUrl?: string;
     error?: string;
     retry?: () => void;
 };
@@ -61,7 +61,7 @@ export function ObsProvider({ children }: { children: ReactNode }) {
     const { engine, paused } = useGameplay();
     const [settings, setSettings] = useState(() => load(key));
     const [attempt, setAttempt] = useState(0);
-    const [file, setFile] = useState<string>();
+    const [sourceUrl, setSourceUrl] = useState<string>();
     const [error, setError] = useState('');
     const [saveError, setSaveError] = useState('');
 
@@ -81,29 +81,29 @@ export function ObsProvider({ children }: { children: ReactNode }) {
         setError('');
         void window.api
             .obsSource(id, 'start')
-            .then(path => {
-                if (!path) {
+            .then(url => {
+                if (!url) {
                     throw new Error();
                 }
                 if (active) {
-                    setFile(path);
+                    setSourceUrl(url);
                 }
             })
             .catch(() => {
                 if (active) {
-                    setError('Could not open the OBS source. Check the file location and port.');
+                    setError('Could not start the OBS source. Check whether the local port is in use.');
                 }
             });
         return () => {
             active = false;
-            setFile(undefined);
+            setSourceUrl(undefined);
             setError('');
             void window.api.obsSource(id, 'stop');
         };
     }, [id, attempt]);
 
     useEffect(() => {
-        if (!file) {
+        if (!sourceUrl) {
             return;
         }
         if (!engine || paused) {
@@ -123,10 +123,10 @@ export function ObsProvider({ children }: { children: ReactNode }) {
         publish();
         const timer = window.setInterval(publish, 250);
         return () => window.clearInterval(timer);
-    }, [settings, id, file, paused, engine]);
+    }, [settings, id, sourceUrl, paused, engine]);
 
     const retry = error ? () => setAttempt(value => value + 1) : undefined;
-    return <Context value={{ settings, change, file, error: error || saveError, retry }}>{children}</Context>;
+    return <Context value={{ settings, change, sourceUrl, error: error || saveError, retry }}>{children}</Context>;
 }
 
 const colors = {
@@ -148,7 +148,7 @@ const parts = {
 
 export function ObsPage() {
     const id = useAuth().user_id;
-    const { settings: s, change, error, file, retry } = useContext(Context)!;
+    const { settings: s, change, error, sourceUrl, retry } = useContext(Context)!;
     const { engine, paused } = useGameplay();
     const existing = useSnifferColumns(id);
     const [live, setLive] = useState<ReturnType<typeof displayData>>(null);
@@ -175,10 +175,10 @@ export function ObsPage() {
         return () => window.clearTimeout(timer);
     }, [copy]);
 
-    async function copyFile() {
+    async function copyUrl() {
         try {
-            const path = await window.api.obsSource(id, 'copy');
-            setCopy(path ? 'Copied' : 'Copy failed');
+            const url = await window.api.obsSource(id, 'copy');
+            setCopy(url ? 'Copied' : 'Copy failed');
         } catch {
             setCopy('Copy failed');
         }
@@ -189,20 +189,20 @@ export function ObsPage() {
         <main className="obs-page">
             <div className="obs-heading">
                 <h1>OBS Overlay</h1>
-                {file && (
+                {sourceUrl && (
                     <div className="source-path">
                         <input
-                            aria-label="OBS file location"
-                            value={file}
-                            title={file}
+                            aria-label="OBS Browser source URL"
+                            value={sourceUrl}
+                            title={sourceUrl}
                             readOnly
                             onFocus={e => e.target.select()}
                         />
-                        <button className="btn-primary" onClick={copyFile} aria-label="Copy path">
-                            <span aria-hidden="true">Copy path</span>
-                            <span role="status">{copy || 'Copy path'}</span>
+                        <button className="btn-primary" onClick={copyUrl} aria-label="Copy URL">
+                            <span aria-hidden="true">Copy URL</span>
+                            <span role="status">{copy || 'Copy URL'}</span>
                         </button>
-                        <p>In OBS, add a Browser source, select Local file and paste this path.</p>
+                        <p>In OBS, add a Browser source, uncheck Local file and paste the URL.</p>
                     </div>
                 )}
             </div>

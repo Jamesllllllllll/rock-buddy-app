@@ -322,8 +322,8 @@ function createWindow() {
     // Hide the menu bar
     win.setMenuBarVisibility(false);
 
-    // Serialize source changes so logging out while creating the file cannot leave a listener running.
-    const obs = require('./obs-source').createObsSource(app.getPath('userData'), store);
+    // Serialize source changes so logging out while starting OBS cannot leave a listener running.
+    const obs = require('./obs-source').createObsSource(store);
     let obsQueue = Promise.resolve();
     ipcMain.handle('obs-source', (event, id, action) => {
         if (event.sender !== win.webContents || !Number.isSafeInteger(id)) {
@@ -341,11 +341,11 @@ function createWindow() {
                 obs.refreshAddons(id);
                 return null;
             }
-            const file = await obs.start(id);
-            if (action === 'copy') {
-                clipboard.writeText(file);
+            const url = await obs.start(id);
+            if (action === 'copy' && url) {
+                clipboard.writeText(url);
             }
-            return file;
+            return url;
         });
         obsQueue = change.catch(() => {});
         return change;

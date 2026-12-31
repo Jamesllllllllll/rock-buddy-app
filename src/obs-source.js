@@ -1,36 +1,31 @@
 const http = require('node:http');
-const fs = require('node:fs/promises');
-const path = require('node:path');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 
-// A fixed local file survives upgrades. Only the public image is served over loopback.
-// Preload the next frame before replacing the visible one, including after OBS starts first.
-function sourceDocument(address) {
-    return `<!doctype html><html><head><meta charset="utf-8"><title>RS Leaderboards</title>
-<style>html,body{margin:0;background:transparent;overflow:hidden}img{width:100vw;height:100vh;object-fit:contain;object-position:top left}</style></head>
-<body><script>
-function refresh() {
+// The OBS local-file origin can block loopback images. Keep the page and frames on one origin.
+const refreshScript = `function refresh() {
     const image = new Image();
     const retry = () => { document.body.replaceChildren(); setTimeout(refresh, 1500); };
     const timer = setTimeout(() => { image.onload = image.onerror = null; retry(); }, 3000);
     image.onload = () => { clearTimeout(timer); document.body.replaceChildren(image); setTimeout(refresh, 250); };
     image.onerror = () => { clearTimeout(timer); retry(); };
-    image.src = '${address}?' + Date.now();
+    image.src = 'frame.svg?' + Date.now();
 }
-refresh();
-</script></body></html>`;
-}
+refresh();`;
+const scriptHash = createHash('sha256').update(refreshScript).digest('base64');
+const sourceDocument = `<!doctype html><html><head><meta charset="utf-8"><title>RS Leaderboards</title>
+<style>html,body{margin:0;background:transparent;overflow:hidden}img{width:100vw;height:100vh;object-fit:contain;object-position:top left}</style></head>
+<body><script>${refreshScript}</script></body></html>`;
 
 const blank = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
 
-// The file source is always local. Network access for a second PC stays opt-in.
-function createObsSource(directory, store) {
+// The Browser source is always local. Network access for a second PC stays opt-in.
+function createObsSource(store) {
     let server;
     let addon;
     let account;
     let frame = '';
     let lastUpdate = 0;
-    let file;
+    let sourceUrl;
 
     // Both clients go blank together when gameplay stops or the renderer stalls.
     function currentFrame(id) {
@@ -71,7 +66,7 @@ function createObsSource(directory, store) {
         });
         addon = listener;
 
-        // A busy addon port must not interrupt the local file source.
+        // A busy addon port must not interrupt the local Browser source.
         const failed = error => console.error('OBS addon unavailable:', error.message);
         listener.on('error', failed);
         try {
@@ -98,18 +93,31 @@ function createObsSource(directory, store) {
 
     async function start(id) {
         if (account === id && server?.listening) {
-            return file;
+            return sourceUrl;
         }
         stop();
         const key = 'obsSource.' + id;
         const token = store.get(key + '.token') || randomUUID();
         const port = store.get(key + '.port') || 0;
+        const base = '/' + token;
         const listener = http.createServer((request, response) => {
-            if (
-                request.method !== 'GET' ||
-                request.url.split('?')[0] !== '/' + token ||
-                request.headers.host !== '127.0.0.1:' + listener.address()?.port
-            ) {
+            if (request.method !== 'GET' || request.headers.host !== '127.0.0.1:' + listener.address()?.port) {
+                response.writeHead(404).end();
+                return;
+            }
+            const route = request.url.split('?')[0];
+            if (route === base + '/overlay') {
+                response.writeHead(200, {
+                    'Content-Type': 'text/html; charset=utf-8',
+                    'Content-Security-Policy': `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'sha256-${scriptHash}'; base-uri 'none'`,
+                    'Cache-Control': 'no-store',
+                    'Referrer-Policy': 'no-referrer',
+                });
+                response.end(sourceDocument);
+                return;
+            }
+            // Existing beta HTML files still request the image directly at the token path.
+            if (route !== base + '/frame.svg' && route !== base) {
                 response.writeHead(404).end();
                 return;
             }
@@ -127,20 +135,14 @@ function createObsSource(directory, store) {
                 listener.once('error', reject);
                 listener.listen(port, '127.0.0.1', resolve);
             });
-            const assigned = listener.address().port;
-            store.set(key, { token, port: assigned });
-            const folder = path.join(directory, 'OBS', String(id));
-            await fs.mkdir(folder, { recursive: true });
-            file = path.join(folder, 'RS Leaderboards.html');
-            const html = sourceDocument('http://127.0.0.1:' + assigned + '/' + token);
-            if ((await fs.readFile(file, 'utf8').catch(() => '')) !== html) {
-                await fs.writeFile(file, html);
-            }
             if (server !== listener) {
                 return null;
             }
+            const assigned = listener.address().port;
+            store.set(key, { token, port: assigned });
+            sourceUrl = 'http://127.0.0.1:' + assigned + base + '/overlay';
             refreshAddons(id);
-            return file;
+            return sourceUrl;
         } catch (error) {
             if (server === listener) {
                 stop();

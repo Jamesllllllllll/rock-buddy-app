@@ -36,10 +36,10 @@ Play the listed chart in Learn a Song on standard Lead, Rhythm or Bass. Alternat
 The local source starts automatically when you sign in. It shares only the overlay.
 
 1. Open **OBS Overlay**. Choose a preset or adjust the colours, opacity, text size and columns. Use **Transparent** for a clear background without chroma or luma keying.
-2. Choose **Copy path**. In OBS, add a **Browser** source, check **Local file** and paste the path. Use the preview dimensions as a starting point.
+2. Choose **Copy URL**. In OBS, add or edit a **Browser** source, uncheck **Local file** and paste the address into **URL**. Use the preview dimensions as a starting point.
 3. Keep RS Leaderboards running and signed in. You can minimize it or use another tab. Changes appear automatically. Sample data stays in the preview. The source goes blank when there is no song or you sign out.
 
-Each account has its own file. Keep the original in place. It reads a local image feed and reconnects if you start OBS first. **Use Sniffer columns** copies your current column settings. Further edits affect only the overlay.
+Each account has its own URL that works only on this PC. If OBS opened before you signed in and the source stays blank during a song, refresh the Browser source in OBS. **Use Sniffer columns** copies your current column settings. Further edits affect only the overlay.
 
 ### Streaming from a second PC
 

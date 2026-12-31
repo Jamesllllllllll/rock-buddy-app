@@ -153,7 +153,7 @@ function escape(value: string) {
         .replaceAll('"', '&quot;');
 }
 
-// Share a single transparent SVG across the preview and local file. Clip long cells independently.
+// Share a single transparent SVG across the preview and OBS. Clip long cells independently.
 export function frame(settings: Settings, data: typeof sample) {
     const s = settings;
     const fields = scoreColumns(data.mode, s.order).filter(c => !s.hidden.includes(c.id));

@@ -34,7 +34,7 @@ function mockApi() {
     const calls: string[] = [];
     const stats = { overall: 1, lead: 1, rhythm: 0, bass: 0 };
     window.api = {
-        obsSource: async () => 'C:/Fixture/RS Leaderboards.html',
+        obsSource: async () => 'http://127.0.0.1:12345/fixture/overlay',
         obsFrame: () => {},
         getBetaNotice: async () => null,
         getUpdateState: async () => ({ status: 'disabled', message: '' }),
@@ -614,7 +614,7 @@ test('OBS edits stay local, can be copied and never broadcast the sample', async
     const frames: string[] = [];
     window.api.obsSource = async (_id, action) => {
         commands.push(action);
-        return 'C:/Fixture/RS Leaderboards.html';
+        return 'http://127.0.0.1:12345/fixture/overlay';
     };
     window.api.obsFrame = (_id, frame) => { frames.push(frame); };
     localStorage.setItem('obs-overlay-v1:1', JSON.stringify({ ...obsDefaults, enabled: false, shadow: true, size: 24 }));
@@ -623,10 +623,10 @@ test('OBS edits stay local, can be copied and never broadcast the sample', async
     fireEvent.click(await screen.findByText('OBS Overlay'));
     fireEvent.click(await screen.findByText('Transparent'));
     assert.ok(screen.queryByLabelText('Enable local source') === null);
-    const file = await screen.findByDisplayValue('C:/Fixture/RS Leaderboards.html') as HTMLInputElement;
-    assert.ok(file.readOnly);
-    const copy = screen.getByRole('button', { name: 'Copy path' });
-    assert.ok(file.nextElementSibling === copy);
+    const sourceUrl = await screen.findByDisplayValue('http://127.0.0.1:12345/fixture/overlay') as HTMLInputElement;
+    assert.ok(sourceUrl.readOnly);
+    const copy = screen.getByRole('button', { name: 'Copy URL' });
+    assert.ok(sourceUrl.nextElementSibling === copy);
     fireEvent.click(copy);
     await screen.findByText('Copied');
     assert.ok(commands.includes('copy'));

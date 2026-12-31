@@ -1,6 +1,6 @@
 # Show the RS Leaderboards overlay in OBS Studio
 
-On one PC, sign in to RS Leaderboards and choose **OBS Overlay → Copy path**. Add a **Browser** source in OBS, check **Local file** and paste the path. No addon setup is needed.
+On one PC, sign in to RS Leaderboards and choose **OBS Overlay → Copy URL**. Add a **Browser** source in OBS, uncheck **Local file** and paste the address into **URL**. No addon setup is needed.
 
 ## Using a second PC
 
