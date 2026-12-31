@@ -55,7 +55,7 @@ test('test and production installers have separate feeds and keep their establis
     assert.deepEqual(officialBeta.win, production.win);
     assert.deepEqual(officialBeta.extraMetadata, production.extraMetadata);
     assert.equal(officialBeta.publish.owner, 'tnt-coders');
-    assert.equal(officialBeta.publish.repo, 'rock-buddy-app');
+    assert.equal(officialBeta.publish.repo, 'rsleaderboards-app');
     assert.equal(officialBeta.publish.releaseType, 'prerelease');
     assert.equal(officialBeta.publish.channel, undefined);
     assert.equal(officialBeta.directories.output, 'release/production-beta');

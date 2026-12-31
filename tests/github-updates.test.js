@@ -12,10 +12,10 @@ function provider(tags, allowPrerelease) {
         const version = options.path.includes('beta.8') ? '1.12.0-beta.8' : '1.12.0';
         return `version: ${version}\nfiles:\n  - url: Rock-Buddy-Setup.exe\n    sha512: test\n`;
     } };
-    const client = new GitHubProvider({ provider: 'github', owner: 'tnt-coders', repo: 'rock-buddy-app' }, updater,
+    const client = new GitHubProvider({ provider: 'github', owner: 'tnt-coders', repo: 'rsleaderboards-app' }, updater,
         { executor, platform: 'win32', isUseMultipleRangeRequest: false });
     client.httpRequest = async url => url.pathname.endsWith('.atom')
-        ? `<feed>${tags.map(tag => `<entry><link href="https://github.com/tnt-coders/rock-buddy-app/releases/tag/v${tag}"/><title>Rock Buddy</title></entry>`).join('')}</feed>`
+        ? `<feed>${tags.map(tag => `<entry><link href="https://github.com/tnt-coders/rsleaderboards-app/releases/tag/v${tag}"/><title>Rock Buddy</title></entry>`).join('')}</feed>`
         : JSON.stringify({ tag_name: 'v1.12.0' });
     return { client, requested };
 }
@@ -23,7 +23,7 @@ function provider(tags, allowPrerelease) {
 test('official beta follows the next numeric beta and later graduates to stable', async () => {
     const beta = provider(['1.12.0-beta.8', '1.11.0'], true);
     assert.equal((await beta.client.getLatestVersion()).version, '1.12.0-beta.8');
-    assert.match(beta.requested[0], /tnt-coders\/rock-buddy-app\/releases\/download\/v1.12.0-beta\.8\/beta.yml$/);
+    assert.match(beta.requested[0], /tnt-coders\/rsleaderboards-app\/releases\/download\/v1.12.0-beta\.8\/beta.yml$/);
     assert.ok(semver.gt('1.12.0-beta.10', '1.12.0-beta.9'));
 
     const stable = provider(['1.12.0', '1.12.0-beta.8'], true);

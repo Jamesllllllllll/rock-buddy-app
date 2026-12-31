@@ -1,3 +1,4 @@
+import { Feedback } from '../ui/Feedback';
 import { useEffect, useState } from 'react';
 import type { GameOverlayAppearance } from '../ui/desktop-state';
 import { BACKGROUNDS, FONTS, SIZES } from './appearance';
@@ -71,7 +72,7 @@ export function OverlaySettings() {
                         onChange={background => void save({ background })} />
                 </fieldset>
             )}
-            {error && <p role="alert">{error}</p>}
+            <Feedback message={error} />
         </section>
     );
 }

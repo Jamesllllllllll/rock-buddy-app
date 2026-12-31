@@ -172,7 +172,3 @@
 .app-shell[data-theme="streamer"] .support-page .text-button {
     color: var(--streamer-accent-color);
 }
-
-.app-shell[data-theme="streamer"] #support-status.error {
-    color: var(--streamer-text-color);
-}

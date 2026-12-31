@@ -1,3 +1,4 @@
+import { Feedback } from '../ui/Feedback';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { supportAmount } from '../support-amount';
 import { Modal } from '../ui/Modal';
@@ -121,9 +122,7 @@ export function SupportForm() {
                 <button id="support-submit" type="submit" disabled={!environment || submitting || !amountValid}>
                     {submitting ? 'Opening PayPal…' : 'Continue to PayPal'}
                 </button>
-                <p id="support-status" role="status" className={checkout.status === 'error' ? 'error' : undefined}>
-                    {message}
-                </p>
+                <Feedback message={message} success={checkout.status === 'opened'} polite />
             </form>
 
             <button type="button" id="support-manage" className="text-button" onClick={manageSupport} disabled={submitting}>Manage monthly support</button>

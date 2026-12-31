@@ -17,6 +17,9 @@ import { ProfilePage } from '../profile/ProfilePage';
 import { RankPage } from '../rank/RankPage';
 import { SearchPage } from '../search/SearchPage';
 import { SnifferPage } from '../sniffer/SnifferPage';
+import { ObsPage, ObsProvider } from '../obs/ObsPage';
+import { VerifyMatchPage } from '../weekly/VerifyMatchPage';
+import { WeeklyPage } from '../weekly/WeeklyPage';
 import { GameplayProvider } from '../sniffer/Gameplay';
 import { TeamPage } from '../team/TeamPage';
 import { SupportOverlay } from '../support/SupportDialog';
@@ -97,8 +100,10 @@ function SessionRuntime({ children }: { children: ReactNode }) {
     if (state.status !== 'ready' || !state.auth) return <>{children}</>;
     return (
         <GameplayProvider key={state.auth.user_id}>
-            <AlwaysSniff />
-            {children}
+            <ObsProvider>
+                <AlwaysSniff />
+                {children}
+            </ObsProvider>
         </GameplayProvider>
     );
 }
@@ -175,6 +180,9 @@ function Shell() {
                                 <Route element={<ProtectedScreens />}>
                                     <Route path="/sniffer" element={<SnifferPage />} />
                                     <Route path="/search" element={<SearchPage />} />
+                                    <Route path="/weekly" element={<WeeklyPage />} />
+                                    <Route path="/weekly/verify" element={<VerifyMatchPage />} />
+                                    <Route path="/obs" element={<ObsPage />} />
                                     <Route path="/rank" element={<RankPage />} />
                                     <Route path="/profile" element={<ProfilePage />} />
                                     <Route path="/config" element={<ConfigPage />} />

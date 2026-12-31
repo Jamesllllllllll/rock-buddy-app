@@ -1,3 +1,4 @@
+import { BoardCache } from './boards';
 import { Rocksmith } from './rocksmith';
 import { Rocksniffer } from './rocksniffer';
 import { SoundEffect } from './sound_effect';
@@ -17,9 +18,13 @@ export enum VerificationState {
     Unverified,
 }
 
+type SyncResult = { newVersion: boolean; receipt?: { at: number; signature: string } };
+
 export interface SnifferState {
     activity: 'waiting' | 'sniffing' | 'paused' | 'error';
     status: string;
+    syncWarning?: string;
+    filesRemaining?: number;
     error: string | null;
     song: SongInfo | null;
     gameStage: string;
@@ -39,12 +44,21 @@ export interface SnifferState {
         message: string;
         scores: Score[] | null;
         mode: string;
+        weekly?: boolean;
+        validUntil?: number;
+        pending?: boolean;
+        awaitingRegistration?: boolean;
         selection?: { songId: string; chartHash: string; path: string; difficulty: string };
     };
 }
 
 // Startup and song selection are normal waiting states, not reader failures.
-class SnifferWaiting extends Error {}
+class SnifferWaiting extends Error {
+    constructor(message: string, readonly filesRemaining?: number) {
+        super(message);
+    }
+}
+class UnknownChart extends Error {}
 
 // Track one account's gameplay independently of which React page is visible.
 // Identify one chart file; different charts of the same song can share a song ID.
@@ -132,6 +146,11 @@ export class Sniffer {
     private timer: ReturnType<typeof setInterval> | undefined;
     private listeners = new Set<() => void>();
     private leaderboardRequest = 0;
+    private boards = new BoardCache();
+    private boardKey = '';
+    private refreshAt = 0;
+    private manualSync = false;
+    private syncedCharts = new Map<string, SyncResult & { until: number }>();
     private state: SnifferState = {
         activity: 'waiting',
         status: 'Waiting...',
@@ -185,7 +204,12 @@ export class Sniffer {
     // Separate normal reader waiting states from failures that need attention.
     private showError(error: unknown) {
         const message = error instanceof Error ? error.message : String(error);
-        this.publish({ error: message, status: 'Waiting...', activity: error instanceof SnifferWaiting ? 'waiting' : 'error' });
+        this.publish({
+            error: message,
+            filesRemaining: error instanceof SnifferWaiting ? error.filesRemaining : undefined,
+            status: 'Waiting...',
+            activity: error instanceof SnifferWaiting ? 'waiting' : 'error',
+        });
     }
 
     // Load local readers and account settings, stopping setup if the session is cancelled.
@@ -286,9 +310,27 @@ export class Sniffer {
         return post(url, data);
     }
 
+    // The leaderboard can still be displaying the previous selection. Re-read
+    // the game on confirmation and reject a changed file or a stopped reader.
+    public async readWeeklySong(expected: SongInfo): Promise<{ song: SongInfo; stage: string }> {
+        const { songDetails: song, memoryReadout: memory } = await this.sniff();
+        if (this.stopped || this._isPaused || this.state.error || !song || !memory ||
+            memory.songID !== song.songID || !approxEqual(memory.songTimer, 0) ||
+            song.songID !== expected.songID || song.psarcFileHash !== expected.psarcFileHash ||
+            this.state.song?.songID !== expected.songID || this.state.song.psarcFileHash !== expected.psarcFileHash) {
+            throw new Error('Selection changed. Select the song again in Rocksmith.');
+        }
+        return { song, stage: String(memory.gameStage).trim().toLowerCase() };
+    }
+
+    public weeklyReceipt(song: SongInfo) {
+        return this.syncedCharts.get(chartKey({ songDetails: song })!)?.receipt;
+    }
+
     // Request a history sync on the next eligible refresh.
     public queueSnort(): void {
         this._snort = true;
+        this.manualSync = true;
         this.publish({ canSnort: false });
     }
 
@@ -298,7 +340,7 @@ export class Sniffer {
         if (field === 'mode') this._gameMode = value;
         if (field === 'difficulty') this._difficulty = value;
         this.publish({ path: this._path, mode: this._gameMode, difficulty: this._difficulty });
-        this.queueSnort();
+        if (this.state.song) void this.showLeaderboard({ songDetails: this.state.song });
     }
 
     // Read the game snapshot and turn startup states into waiting messages.
@@ -309,11 +351,8 @@ export class Sniffer {
         } else if (!rocksnifferData['RocksmithFound']) {
             throw new SnifferWaiting('Waiting for Rocksmith...');
         } else if (rocksnifferData['psarcProcessingCount'] > 0) {
-            throw new SnifferWaiting(
-                'RockSniffer is enumerating DLC... ' +
-                    rocksnifferData['psarcProcessingCount'] +
-                    ' files remaining.',
-            );
+            // Keep the message stable so each count updates the same dismissible card.
+            throw new SnifferWaiting('Scanning DLC…', rocksnifferData.psarcProcessingCount);
         } else if (!rocksnifferData['success']) {
             throw new SnifferWaiting('Navigate to a song in Rocksmith to begin sniffing.');
         }
@@ -376,6 +415,9 @@ export class Sniffer {
             // The path must be updated before snorting
             this.updatePath(rocksnifferData);
 
+            // Score reads never wait for save inspection, history uploads or version checks.
+            if (rocksnifferData.songDetails) void this.showLeaderboard(rocksnifferData);
+
             // Check if it is time to snort
             // Network sync runs separately so connection loss cannot freeze local gameplay.
             if (!this._syncActive && Date.now() >= this._retrySyncAt) {
@@ -387,9 +429,7 @@ export class Sniffer {
                         const message =
                             'Could not sync song history. Check your profile settings and connection.';
                         logMessage(message);
-                        this.publish({
-                            leaderboard: { message, scores: null, mode: this._gameMode },
-                        });
+                        this.publish({ syncWarning: message });
                     })
                     .finally(() => {
                         this._syncActive = false;
@@ -446,6 +486,7 @@ export class Sniffer {
         this.publish({
             status: 'Sniffing...',
             error: null,
+            filesRemaining: undefined,
             activity: this._isPaused ? 'paused' : this.state.live?.active ? 'sniffing' : 'waiting',
         });
 
@@ -457,7 +498,9 @@ export class Sniffer {
 
     // Publish the detected song details for the Sniffer screen.
     private updateSongInfo(data: any): void {
-        this.publish({ song: data.songDetails });
+        const changed = this.state.song?.songID !== data.songDetails.songID ||
+            this.state.song?.psarcFileHash !== data.songDetails.psarcFileHash;
+        this.publish({ song: data.songDetails, ...(changed ? { live: null } : {}) });
     }
 
     // Show live counters and retain the completed run after returning to the song menu.
@@ -486,7 +529,6 @@ export class Sniffer {
     private updatePath(data: any): void {
         const available = getAvailablePaths(data.songDetails.arrangements);
         const paths = available.map((path) => path.name);
-        const previous = this._path;
 
         // Lock only the displayed leaderboard; uploads still use the played arrangement ID.
         if (this._pathLocked) {
@@ -496,10 +538,9 @@ export class Sniffer {
                 (path) => path.hash === data.memoryReadout.arrangementID,
             );
             if (playing) this._path = playing.name.toLowerCase();
-            if (previous !== this._path) this.queueSnort();
         } else if (
             !this._previousRocksnifferData ||
-            data.songDetails.songID !== this._previousRocksnifferData.songDetails.songID
+            chartKey(data) !== chartKey(this._previousRocksnifferData)
         ) {
             this._path = paths.some((path) => path.toLowerCase() === this._preferredPath)
                 ? this._preferredPath
@@ -1002,30 +1043,29 @@ export class Sniffer {
                         : response['error'],
                 );
             } else {
+                this.boards.invalidate(chartKey(rocksnifferData)!);
                 this.publish({ scoreRevision: this.state.scoreRevision + 1 });
             }
         }
 
-        // Show the leaderboard
-        await this.showLeaderboard(rocksnifferData);
+        await this.refreshAfterWrite(rocksnifferData);
     }
 
     // Sync when the song or save changes, respecting the account's snort delay.
     private async checkSnort(rocksnifferData: any): Promise<void> {
         const previousData = this._previousRocksnifferData;
         const newProfileDataAvailable = await this._rocksmith.newProfileDataAvailable();
+        if (newProfileDataAvailable) this.syncedCharts.clear();
 
         // Reset sync state for a new chart, including a new chart file for the same song ID.
         const chart = chartKey(rocksnifferData);
         if (chart !== this._syncChart) {
             this._syncChart = chart;
 
-            // Hide the new version alert icon until after snorting is completed
-            this.publish({ newVersion: false });
-
-            // Allow the user to snort immediately
-            this.publish({ canSnort: true });
-            this._snorted = false;
+            // Revisiting a chart with an unchanged save needs no upload or version check.
+            const recent = chart && this.syncedCharts.get(chart);
+            this._snorted = !!recent && recent.until > Date.now();
+            this.publish({ newVersion: !!recent && this._snorted && recent.newVersion, canSnort: true });
 
             // Reset the snort countdown
             this._snortCountdown = this.snortRate / 1000;
@@ -1037,7 +1077,7 @@ export class Sniffer {
                 newProfileDataAvailable &&
                 rocksnifferData['memoryReadout']['gameStage'] === 'NonStopPlay_Hub'
             ) {
-                await this.snort(previousData);
+                await this.snort(previousData, true);
                 return;
             }
         }
@@ -1068,21 +1108,16 @@ export class Sniffer {
 
         if (this._snort) {
             this._snort = false;
-            await this.snort(rocksnifferData);
+            const force = this.manualSync || newProfileDataAvailable;
+            this.manualSync = false;
+            await this.snort(rocksnifferData, force);
         } else if (!this._snorted) {
-            this.publish({
-                leaderboard: {
-                    message: 'Snorting data in ' + Math.ceil(this._snortCountdown),
-                    scores: null,
-                    mode: this._gameMode,
-                },
-            });
             this._snortCountdown -= Sniffer.refreshRate / 1000; // convert to seconds
         }
     }
 
     // Import only the detected song's saved history, then refresh its leaderboard.
-    private async snort(rocksnifferData: any) {
+    private async snort(rocksnifferData: any, force = false) {
         // Nonstop Play snorts the previous song after the next one is selected. That sync must not
         // change the sync state or leaderboard of the newly selected chart.
         const selected = chartKey(rocksnifferData) === this._syncChart;
@@ -1103,10 +1138,7 @@ export class Sniffer {
             return;
         }
 
-        this.publish({
-            status: 'Snorting data...',
-            leaderboard: { message: '*Snort*', scores: null, mode: this._gameMode },
-        });
+        this.publish({ status: 'Snorting data...' });
 
         // Grab current Rocksmith profile data
         const rocksmithData = await this._rocksmith.getProfileData();
@@ -1138,6 +1170,7 @@ export class Sniffer {
             logMessage('SONG: ' + snortData['artist'] + ' - ' + snortData['title']);
         }
 
+        let hasHistory = false;
         // Collect history for each arrangement contained in this song.
         rocksnifferData['songDetails']['arrangements'].forEach((arrangement: any) => {
             let arrangementData: any = {};
@@ -1167,6 +1200,7 @@ export class Sniffer {
                 rocksmithData !== null && rocksmithData['Stats']['Songs'].hasOwnProperty(hash);
             const saDataExists =
                 rocksmithData !== null && rocksmithData['SongsSA'].hasOwnProperty(hash);
+            if (lasDataExists || saDataExists) hasHistory = true;
             if (lasDataExists) {
                 arrangementData['mastery'] = rocksmithData['Stats']['Songs'][hash]['MasteryPeak'];
                 arrangementData['streak'] = rocksmithData['Stats']['Songs'][hash]['Streak'];
@@ -1210,22 +1244,41 @@ export class Sniffer {
         });
 
         // Sync the data with the server
-        const synced = await this.syncWithServer(snortData);
+        const result = await this.syncWithServer(snortData);
+        const synced = result !== false;
 
         this._timeSinceLastSnort = 0;
         if (selected) this._snorted = synced;
         if (!synced) this._snort = true;
 
-        // Show the leaderboard
-        // A slow response for the previous song must not replace the new song's leaderboard.
-        const currentChart = chartKey(this._previousRocksnifferData);
-        if (synced && selected && (!currentChart || currentChart === chartKey(rocksnifferData))) {
-            await this.showLeaderboard(rocksnifferData);
+        if (!synced || this.stopped) return;
+        const chart = chartKey(rocksnifferData)!;
+        const { newVersion } = result;
+        this.syncedCharts.delete(chart);
+        this.syncedCharts.set(chart, { until: Date.now() + 300000, ...result });
+        if (this.syncedCharts.size > 32) this.syncedCharts.delete(this.syncedCharts.keys().next().value!);
+
+        // The first read may have preceded registration of this chart. History imports also
+        // change scores, whereas metadata-only syncs can reuse a successful read.
+        const changed = force || (hasHistory && !this._lurkMode);
+        if (changed) this.boards.invalidate(chart);
+        if (selected && (!this.state.song || chartKey({ songDetails: this.state.song }) === chart)) {
+            this.publish({ newVersion });
+            const { scores, pending, awaitingRegistration } = this.state.leaderboard;
+            if (changed || awaitingRegistration || (!scores && !pending)) {
+                await this.refreshAfterWrite(rocksnifferData);
+            }
         }
     }
 
+    private async refreshAfterWrite(data: any) {
+        const current = this.state.song;
+        if (current && chartKey({ songDetails: current }) !== chartKey(data)) return;
+        await this.showLeaderboard(data, true);
+    }
+
     // Sync chart metadata and permitted history, then check for a newer chart version.
-    private async syncWithServer(snortData: any): Promise<boolean> {
+    private async syncWithServer(snortData: any): Promise<false | SyncResult> {
         const host = await window.api.getHost();
 
         logMessage(snortData['version']);
@@ -1234,18 +1287,15 @@ export class Sniffer {
             auth_data: this.auth,
             song_data: snortData,
             lurk_mode: this._lurkMode || !this._rocksmith.importHistory,
+            weekly_selection: true,
         });
 
         if ('error' in sync_response) {
             this._retrySyncAt = Date.now() + Math.max(30000, sync_response.retryAfterMs || 0);
             this.publish({
-                leaderboard: {
-                    message: sync_response.code === 'UPDATE_REQUIRED'
-                        ? 'Update required to submit scores.'
-                        : 'Scores could not be refreshed. Retrying shortly.',
-                    scores: null,
-                    mode: this._gameMode,
-                },
+                syncWarning: sync_response.code === 'UPDATE_REQUIRED'
+                    ? 'Update required to submit scores.'
+                    : 'Could not sync song history. Retrying shortly.',
             });
             if (!this._syncErrorDisplayed && sync_response.code !== 'UPDATE_REQUIRED') {
                 window.api.error(sync_response['error']);
@@ -1261,6 +1311,7 @@ export class Sniffer {
 
         // Clear the sync warning only after the server has accepted the request.
         // It is safe to display it again
+        this.publish({ syncWarning: undefined });
         this._syncErrorDisplayed = false;
         this._retrySyncAt = 0;
 
@@ -1276,17 +1327,15 @@ export class Sniffer {
             return false;
         }
 
+        const receipt = sync_response.weekly_receipt;
         if ('versions' in version_response) {
             const currentVersion = snortData['version'].trim();
             const versionsAvailable = version_response['versions'];
 
-            // Show the alert icon based on whether a new version is detected
-            this.publish({
-                newVersion: !(await this.isLatestVersion(currentVersion, versionsAvailable)),
-            });
+            return { receipt, newVersion: !(await this.isLatestVersion(currentVersion, versionsAvailable)) };
         }
 
-        return true;
+        return { receipt, newVersion: false };
     }
 
     // Compare known chart versions when all version strings can be interpreted safely.
@@ -1324,57 +1373,89 @@ export class Sniffer {
         return await window.api.semverGte(currentVersion, latestVersionAvailable);
     }
 
-    // Load scores for the current filters and discard replies for older selections.
-    private async showLeaderboard(data: any): Promise<void> {
-        // Do not request scores for a locked path that this chart does not contain.
-        const available = this._pathLocked ? getAvailablePaths(data.songDetails.arrangements) : [];
-        if (this._pathLocked && !available.some((path) => path.name.toLowerCase() === this._path)) {
-            this.leaderboardRequest++;
-            const label = this._path[0].toUpperCase() + this._path.slice(1);
-            this.publish({ leaderboard: {
-                message: `No ${label} arrangement available.`, scores: null, mode: this._gameMode,
-            } });
-            return;
-        }
-
-        if (!this._snorted) {
-            this.queueSnort();
-            return;
-        }
-
-        // Capture the requested filters before waiting for the server.
-        const requestId = ++this.leaderboardRequest;
+    // Select a cached board synchronously. Revalidate stale entries in the background
+    // and refresh a stationary selection at its expiry without a separate polling timer.
+    private async showLeaderboard(data: any, force = false): Promise<void> {
         const song = data.songDetails;
+        const chart = chartKey(data)!;
         const mode = this._gameMode;
         const path = this._path;
         const difficulty = this._difficulty;
-        const host = await window.api.getHost();
-        const scores = await this.send(`${host}/api/data/get_scores_${mode}.php`, {
-            auth_data: this.auth,
-            song_key: song.songID,
-            psarc_hash: song.psarcFileHash,
-            arrangement: path,
-            ...(mode === 'sa' ? { difficulty } : {}),
-        });
+        const key = JSON.stringify([chart, mode, path, difficulty]);
+        const same = key === this.boardKey;
+        if (!force && same && Date.now() < this.refreshAt) return;
+        const registered = this.syncedCharts.has(chart);
 
-        // A delayed reply cannot replace a different song, chart, or selection.
-        const current = this._previousRocksnifferData?.songDetails;
-        if (
-            requestId !== this.leaderboardRequest ||
-            mode !== this._gameMode ||
-            path !== this._path ||
-            difficulty !== this._difficulty ||
-            (current &&
-                (current.songID !== song.songID || current.psarcFileHash !== song.psarcFileHash))
-        )
+        this.boardKey = key;
+        this.refreshAt = Infinity;
+        const request = ++this.leaderboardRequest;
+        const selection = { songId: song.songID, chartHash: song.psarcFileHash, path, difficulty };
+        const base = { mode, selection, scores: null, message: '' };
+        if (isTestVersion(data)) {
+            this.publish({ leaderboard: { ...base, message: 'Test versions of songs are not supported.' } });
             return;
-        this.publish({
-            leaderboard: {
-                message: scores.error || '',
-                scores: Array.isArray(scores) ? scores : null,
-                mode,
-                selection: { songId: song.songID, chartHash: song.psarcFileHash, path, difficulty },
-            },
-        });
+        }
+        if (!path || (this._pathLocked && !getAvailablePaths(song.arrangements)
+            .some(candidate => candidate.name.toLowerCase() === path))) {
+            const label = path.charAt(0).toUpperCase() + path.slice(1);
+            this.publish({ leaderboard: { ...base, message: path ? `No ${label} arrangement available.` : 'No arrangement available.' } });
+            return;
+        }
+
+        const cached = this.boards.get(key);
+        const previous = this.state.leaderboard;
+        const retain = same && previous.scores && (previous.validUntil ?? Infinity) > Date.now();
+        if (cached) {
+            this.publish({ leaderboard: { ...base, scores: cached.scores, weekly: cached.weekly, validUntil: cached.validUntil } });
+            if (!force && Date.now() < cached.freshUntil) {
+                this.refreshAt = cached.expires;
+                return;
+            }
+        } else if (!retain) {
+            this.publish({ leaderboard: { ...base, pending: true } });
+        }
+
+        try {
+            const board = await this.boards.read(key, chart, async () => {
+                const host = await window.api.getHost();
+                const result = await this.send(`${host}/api/data/get_scores_${mode}.php`, {
+                    auth_data: this.auth,
+                    song_key: song.songID,
+                    psarc_hash: song.psarcFileHash,
+                    arrangement: path,
+                    ...(mode === 'sa' ? { difficulty } : { prefer_weekly: true }),
+                });
+                // Existing servers and Score Attack return an array.
+                const scores = Array.isArray(result) ? result : result.scores;
+                if (result.error === 'Song not found.' || result.error === 'Arrangement not found.') {
+                    throw new UnknownChart();
+                }
+                if (!Array.isArray(scores)) throw new Error('Scores unavailable');
+                return {
+                    scores, weekly: result.weekly === true,
+                    validUntil: Number.isFinite(result.validUntil) ? result.validUntil : Infinity,
+                };
+            });
+            if (this.stopped || request !== this.leaderboardRequest) return;
+            this.refreshAt = board.expires;
+            if (board.validUntil <= Date.now()) {
+                this.refreshAt = Date.now() + 2000;
+                this.publish({ leaderboard: { ...base, pending: true } });
+                return;
+            }
+            this.publish({ leaderboard: { ...base, scores: board.scores, weekly: board.weekly, validUntil: board.validUntil } });
+        } catch (error) {
+            if (this.stopped || request !== this.leaderboardRequest) return;
+            // A new package may not exist until the first metadata sync finishes.
+            if (error instanceof UnknownChart && !registered && !this.state.syncWarning && !cached) {
+                this.refreshAt = this.syncedCharts.has(chart) ? 0 : Date.now() + 30000;
+                this.publish({ leaderboard: { ...base, pending: true, awaitingRegistration: true } });
+                return;
+            }
+            this.refreshAt = Math.min(Date.now() + 30000, cached?.expires ?? Infinity);
+            if (!cached) {
+                this.publish({ leaderboard: { ...base, message: 'Scores unavailable. Retrying shortly.' } });
+            }
+        }
     }
 }

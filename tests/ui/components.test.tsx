@@ -181,7 +181,7 @@ test('required score versions use the installer or the official release page', a
 
     const button = await screen.findByRole('button', { name: 'Update required' });
     fireEvent.click(button);
-    assert.deepEqual(links, ['https://github.com/tnt-coders/rock-buddy-app/releases/latest']);
+    assert.deepEqual(links, ['https://github.com/tnt-coders/rsleaderboards-app/releases/latest']);
 
     updates.emit({ status: 'ready', version: '1.13.0', message: 'Update ready.' });
     const dialog = screen.getByRole('alertdialog', { name: 'Update required' });

@@ -1,4 +1,8 @@
 import './dom';
+import { CssEditor } from '../../src/obs/Templates';
+import { Overlay, OverlayMarkup } from '../../src/obs/Overlay';
+import { layout, overlayState } from '../../src/obs/layout';
+import { defaults, displayData, frame } from '../../src/obs/frame';
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
@@ -245,4 +249,115 @@ test('overlay settings save the selected background and close with Done', async 
     assert.deepEqual(requests, [['read', undefined], ['save', { background: 'opaque' }]]);
     fireEvent.click(view.getByRole('button', { name: 'Done' }));
     assert.equal(closed, true);
+});
+
+
+test('OBS only renders escaped display fields for the selected arrangement', () => {
+    const state = menuState();
+    state.leaderboard.scores = [{ ...score(me, true, 0.9), username: '<script>&' }];
+    const image = frame({ ...defaults, opacity: 0 }, displayData(state, me)!);
+    assert.match(image.svg, /&lt;script&gt;&amp;/);
+    assert.match(image.svg, /fill-opacity="0"/);
+    assert.match(image.svg, />LEAD<\/text>/);
+    for (const mode of ['las', 'sa']) {
+        const data = displayData({ ...state, mode, leaderboard: { ...state.leaderboard, mode } }, me)!;
+        const view = render(<OverlayMarkup state={overlayState(data, layout(defaults, mode))} />);
+        assert.equal(view.container.querySelector('.arrangement')?.textContent, 'lead');
+        assert.equal(view.container.querySelector('.rs-overlay')?.getAttribute('data-mode'),
+            mode === 'las' ? 'learn-a-song' : 'score-attack');
+        assert.doesNotMatch(frame(defaults, data).svg, /Learn a Song|Score Attack/);
+        view.unmount();
+    }
+    assert.ok(!image.svg.includes('<script>'));
+    assert.ok(!image.svg.includes('psarcFileHash'));
+    state.path = 'bass';
+    assert.ok(displayData(state, me) === null);
+    assert.equal(displayData({ ...state, song: null }, me), null);
+});
+
+test('Copy AI prompt includes the current CSS and fictional markup, even before saving', async () => {
+    let text = '';
+    const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: async (value: string) => { text = value; } },
+    });
+    const selected = {
+        id: 'example', name: 'Private preset', width: 656, height: 453, rows: 8,
+        css: '.rs-overlay { color: red; }',
+    };
+    const editor = (css?: string) => (
+        <CssEditor selected={selected} settings={defaults} edit={() => {}} save={() => {}}
+            draft={css === undefined ? undefined : { ...selected, css }} />
+    );
+    try {
+        const view = render(editor());
+        const copy = async () => {
+            await act(async () => { fireEvent.click(view.getByRole('button', { name: 'Copy AI prompt' })); });
+        };
+        await copy();
+        assert.ok(text.endsWith(selected.css));
+        assert.match(text, /FretFox/);
+        assert.doesNotMatch(text, /Private preset/);
+
+        const draft = '.rs-overlay {\n    color: #abcdef;\n}';
+        view.rerender(editor(draft));
+        await copy();
+        assert.ok(text.endsWith(draft));
+        assert.ok(!text.includes(selected.css));
+
+        view.rerender(editor('  '));
+        await copy();
+        assert.doesNotMatch(text, /my current CSS/);
+        assert.match(text, /FretFox/);
+    } finally {
+        if (previous) Object.defineProperty(navigator, 'clipboard', previous);
+        else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+});
+
+test('OBS signals a held frame without replacing the canvas or mixing rows', () => {
+    const first = menuState();
+    first.leaderboard.scores = [score(me, true, .95)];
+    const data = displayData(first, me)!;
+    const design = layout(defaults, 'las');
+    const initial = overlayState(data, design);
+    const view = render(<Overlay state={initial} />);
+    const canvas = view.container.querySelector('.rs-overlay-canvas')!;
+    const player = view.container.querySelector('.player')!;
+    view.rerender(<Overlay state={overlayState(data, design, initial.rows, true)} />);
+    assert.ok(canvas.hasAttribute('data-loading'));
+    assert.ok(player.isConnected);
+    view.rerender(<Overlay state={overlayState({ ...data, track: { ...data.track, title: 'Next' }, rows: [] }, design)} />);
+    assert.ok(canvas.isConnected && !canvas.hasAttribute('data-loading'));
+    assert.equal(canvas.querySelector('.title')?.textContent, 'Next');
+    assert.ok(!player.isConnected);
+});
+
+test('OBS waits for a complete board and freezes the entire previous song while switching', () => {
+    const first = menuState();
+    first.leaderboard.scores = [score(me, true, .95)];
+    const ready = displayData(first, me)!;
+    const next = menuState({
+        song: { ...first.song!, songID: 'next', songName: 'Next song' },
+        leaderboard: { mode: 'las', scores: null, message: '', pending: true },
+    });
+    assert.ok(displayData(next, me) === null);
+    assert.ok(displayData(next, me, 8, ready) === ready);
+    assert.ok(displayData({ ...next, error: 'Disconnected' }, me, 8, ready) === null);
+    assert.ok(displayData(next, me, 8, { ...ready, validUntil: 1 }) === null);
+
+    next.leaderboard = { mode: 'las', scores: [], message: '', weekly: true,
+        selection: { ...leadSelection, songId: 'next' } };
+    const weekly = displayData(next, me, 8, ready)!;
+    assert.equal(weekly.track.title, 'Next song');
+    const older = { ...next, song: { ...next.song!, psarcFileHash: 'old' } };
+    assert.equal(displayData(older, me, 8, weekly) === null, true);
+    assert.equal(weekly.rows.length, 0);
+    const design = layout(defaults, 'las');
+    const view = render(<OverlayMarkup state={overlayState(weekly, design)} />);
+    assert.equal(view.container.querySelector('.arrangement')?.textContent, 'lead · Weekly Challenge');
+    assert.equal(view.container.querySelector('.rs-overlay')?.getAttribute('data-weekly'), 'true');
+    assert.equal(frame(defaults, weekly).height, frame(defaults, { ...weekly, track: ready.track }).height);
+    assert.match(frame(defaults, weekly).svg, /WEEKLY CHALLENGE/);
 });

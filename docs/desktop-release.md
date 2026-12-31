@@ -434,13 +434,47 @@ respect the user's Beta Testing preference. Official versions use `beta.N` so Gi
 can select the next beta and later stable release. Only the API request version
 is translated to the existing `betaN` syntax; no backend deployment is required. No downgrade is allowed. The test installer uses a separate generic
 feed at the fork's `desktop-beta` release and never installs production builds.
-Instant snorts require **Beta Testing** to be enabled and an update check that
+Leaderboard reads start immediately for everyone. The Sniffer caches up to 32
+boards per session. Revisiting a board within 60 seconds (10 for Weekly) uses
+the cached result. Older entries can display while updating for up to five
+minutes from the original read (30 seconds for Weekly), capped at rollover.
+Manual Snort, profile changes and verified submissions refresh affected scores.
+
+For Weekly acceptance, use the updated site and two different accounts.
+Install only the current PC download, since different copies may share a
+song key. Paste the Ignition link or ID in Weekly, then continue in Sniffer.
+Try an older version and an unrelated menu before confirming the intended
+selection. A new nomination should be visible immediately and stay out of
+the draw until another player uses Verify match with the same download.
+With Rocksmith closed, open the linked Ignition page and download the PC
+chart. Check cancellation, a wrong PSARC and the correct file. Only the
+account and nomination specific fingerprint goes to the site with the
+authenticated check. Confirm that the file, name and path stay local.
+Only a match should offer Confirm match. A mismatch report goes to moderators
+without changing the nomination or its eligibility. An expired file check
+requires choosing the file again.
+
+Also try the optional in-game check with an unrelated song and a different
+copy, then switch back to the right file. Verify both methods still work
+after spending both nomination slots. A manual Snort refreshes an expired
+in-game selection. Once that song wins, verify that only
+the approved version shows Weekly Challenge on the standard paths in
+Sniffer and OBS, even when switching between identically titled files.
+
+Run `npm run preview:scores` to open a local development server at
+`http://127.0.0.1:8798/`. The browser runs the built renderer with simulated
+song selection and the public website's first page of scores for five songs.
+The Weekly demo is fictional. No production credentials, syncs or uploads are
+used. The OBS tab supplies a local source while this preview is running.
+Use one preview tab at a time. Only Sniffer and OBS are wired for this preview.
+
+Instant history syncs require **Beta Testing** to be enabled and an update check that
 includes prereleases to confirm the installed version is current. That version
 can be a beta or regular release. A newer release restores the three-second delay;
 downloading it does not qualify until it is installed. Late update results apply
 without restarting the sniffer. During Windows acceptance, check for updates from
 the changelog with Beta Testing enabled and select another song to confirm the
-countdown disappears when current. Disabling Beta Testing restores the delay.
+history sync starts immediately when current. Disabling Beta Testing restores the sync delay.
 
 Source/local/custom-server launches cannot update themselves.
 

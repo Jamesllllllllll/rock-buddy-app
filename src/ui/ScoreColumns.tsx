@@ -1,3 +1,4 @@
+import { Feedback } from './Feedback';
 import { useState } from 'react';
 import { Modal } from './Modal';
 
@@ -240,7 +241,7 @@ export function ColumnPicker({ mode, hidden, onChange, error, onResetWidths, ord
                             {Object.entries(tableFonts).map(([id, option]) => <option key={id} value={id}>{option.label}</option>)}
                         </select>
                     </label>}
-                    {error && <p role="alert">{error}</p>}
+                    <Feedback message={error} />
                     <div className="column-picker-actions">
                         <button onClick={() => onChange([])}>Show all</button>
                         {onResetWidths && <button onClick={onResetWidths}>Reset widths</button>}

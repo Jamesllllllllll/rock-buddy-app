@@ -1,7 +1,9 @@
-import { useState, useSyncExternalStore } from 'react';
+import { WeeklyConfirmation } from '../weekly/WeeklyConfirmation';
+import { Feedback } from '../ui/Feedback';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router-dom';
 import { durationString } from '../common/functions';
-import { Sniffer, VerificationState } from './sniffer';
+import { Sniffer, type SnifferState, VerificationState } from './sniffer';
 import { useGameplay } from './Gameplay';
 import { AsyncState } from '../ui/AsyncState';
 import { ScoreFilters, ScoresTable } from '../ui/Leaderboard';
@@ -9,14 +11,52 @@ import { Modal } from '../ui/Modal';
 import { useAuth } from '../ui/Session';
 import { ColumnPicker, useSnifferColumns } from '../ui/ScoreColumns';
 
+// Hold a complete song and its scores together for short lookups. The reader and controls
+// keep following the current selection, even when several songs go by before a reply.
+function useDisplayedSong(current: SnifferState) {
+    const [ready, setReady] = useState<SnifferState | null>(null);
+    const pending = !!current.leaderboard.pending;
+
+    // Remember a board once, without copying every live timer update into React state.
+    useEffect(() => {
+        if (!current.song || current.error) {
+            setReady(null);
+        } else if (!pending && current.leaderboard !== ready?.leaderboard) {
+            setReady(current.leaderboard.scores?.length ? current : null);
+        }
+    }, [current, pending, ready]);
+
+    // After a sustained wait, show the new song with placeholders in just the score cells.
+    useEffect(() => {
+        if (!pending) {
+            return;
+        }
+        const timer = window.setTimeout(() => setReady(null), 400);
+        return () => window.clearTimeout(timer);
+    }, [pending]);
+
+    if (pending && ready && current.song && !current.error && !current.live?.active &&
+        current.path === ready.path && current.mode === ready.mode &&
+        current.difficulty === ready.difficulty && (ready.leaderboard.validUntil ?? Infinity) > Date.now()) {
+        // A same-title switch can be an older download of the weekly song.
+        if (ready.leaderboard.weekly && ready.song?.songName === current.song.songName &&
+            ready.song.artistName === current.song.artistName &&
+            ready.song.psarcFileHash !== current.song.psarcFileHash) return current;
+        return ready;
+    }
+    return current;
+}
+
 // Render the shared engine snapshot with this account's saved column preferences.
 function SnifferView({ engine }: { engine: Sniffer }) {
     const auth = useAuth();
     const columns = useSnifferColumns(auth.user_id);
     const state = useSyncExternalStore(engine.subscribe, engine.getSnapshot);
     const [popup, setPopup] = useState<'verification' | 'version'>();
-    const song = state.song;
-    const live = state.live;
+    const displayed = useDisplayedSong(state);
+    const { song, leaderboard } = displayed;
+    const { live } = state;
+    const loading = !!leaderboard.pending;
     const notes = live?.noteData;
     const missingLockedPath = state.pathLocked && !state.paths.some((path) => path.toLowerCase() === state.path);
     const badge =
@@ -30,6 +70,11 @@ function SnifferView({ engine }: { engine: Sniffer }) {
         <main className="sniffer-page">
             <div className="page-heading">
                 <h1>Leaderboard Sniffer</h1>
+                {song && leaderboard.weekly && (
+                    <strong className="sniffer-weekly" title="You have the right version for this week’s challenge.">
+                        Weekly Challenge
+                    </strong>
+                )}
                 {state.lurkMode && <strong className="lurk-mode-notice">LURK MODE ON (SCORES WILL NOT BE RECORDED)</strong>}
                 <div className="sniffer-actions">
                     <span role="status">{state.status}</span>
@@ -37,7 +82,12 @@ function SnifferView({ engine }: { engine: Sniffer }) {
                         disabled={!state.canSnort} onClick={() => engine.queueSnort()}>Snort</button>}
                 </div>
             </div>
-            {state.error && <p role="status">{state.error}</p>}
+            <WeeklyConfirmation state={state} />
+            <Feedback message={state.error || state.syncWarning || ''} polite>
+                {state.filesRemaining !== undefined && (
+                    <span> {state.filesRemaining} {state.filesRemaining === 1 ? 'file' : 'files'} remaining.</span>
+                )}
+            </Feedback>
             {song && (
                 <>
                     <div className="sniffer-summary">
@@ -56,7 +106,7 @@ function SnifferView({ engine }: { engine: Sniffer }) {
                                 <p className="song-version" title={`Version ${song.toolkit.version} - ${song.toolkit.author}`}>
                                     Version {song.toolkit.version} - {song.toolkit.author}
                                 </p>
-                                {state.newVersion && (
+                                {displayed.newVersion && (
                                     <button onClick={() => setPopup('version')}>New chart version</button>
                                 )}
                             </div>
@@ -116,16 +166,20 @@ function SnifferView({ engine }: { engine: Sniffer }) {
                             font={columns.font} onFontChange={columns.changeFont}
                         />
                     </div>
-                    <div id="leaderboard_data">
+                    <div id="leaderboard_data" aria-busy={!!state.leaderboard.pending}>
                         {missingLockedPath && <p>No {state.path[0].toUpperCase() + state.path.slice(1)} arrangement available.</p>}
-                        {!missingLockedPath && state.leaderboard.message && (
-                            <p role="status">{state.leaderboard.message}</p>
+                        {!missingLockedPath && leaderboard.message && (
+                            <p role="status">{leaderboard.message}</p>
                         )}
-                        {!missingLockedPath && state.leaderboard.scores && (
+                        {leaderboard.weekly && leaderboard.scores?.length === 0 && (
+                            <p>No verified scores for this arrangement yet this week.</p>
+                        )}
+                        {!missingLockedPath && (loading || (leaderboard.scores && (!leaderboard.weekly || leaderboard.scores.length > 0))) && (
                             <ScoresTable
-                                scores={state.leaderboard.scores}
-                                mode={state.leaderboard.mode}
-                                hiddenColumns={columns.hidden}
+                                loading={loading}
+                                scores={leaderboard.scores ?? []}
+                                mode={leaderboard.mode}
+                                hiddenColumns={leaderboard.weekly ? [...columns.hidden, 'lastPlayed', 'playCount'] : columns.hidden}
                                 columnWidths={columns.widths}
                                 onColumnResize={columns.resize}
                                 columnOrder={columns.order} onColumnReorder={columns.reorder} font={columns.font}
@@ -164,6 +218,7 @@ export function SnifferPage() {
     return (
         <main>
             <h1>Leaderboard Sniffer</h1>
+            <WeeklyConfirmation />
             <AsyncState loading={!error} error={error} retry={retry} />
             {error && (
                 <p>

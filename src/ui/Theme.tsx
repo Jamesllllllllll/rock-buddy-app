@@ -1,3 +1,4 @@
+import { FeedbackLayer } from './Feedback';
 import { createContext, useContext, useState, type CSSProperties, type ReactNode } from 'react';
 import { Modal } from './Modal';
 
@@ -86,7 +87,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         <ThemeContext value={{ theme, custom, setTheme, setCustom }}>
             <link rel="stylesheet" href={`./common/${theme}-theme.css`} />
             <div className="app-shell" data-theme={theme} style={style}>
-                {children}
+                <FeedbackLayer>{children}</FeedbackLayer>
             </div>
         </ThemeContext>
     );

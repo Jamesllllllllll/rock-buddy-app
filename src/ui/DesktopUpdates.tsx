@@ -1,9 +1,10 @@
+import { Feedback, FeedbackLayer } from './Feedback';
 import { useEffect, useRef, useState } from 'react';
 import { useDesktopState } from './useDesktopState';
 import type { DesktopUpdateState } from './desktop-state';
 import { Changelog } from './Changelog';
 
-const latestDesktopRelease = 'https://github.com/tnt-coders/rock-buddy-app/releases/latest';
+const latestDesktopRelease = 'https://github.com/tnt-coders/rsleaderboards-app/releases/latest';
 
 // Keep the action icons small and let the adjacent text name each control.
 function UpdateIcon({ kind }: { kind: 'download' | 'restart' | 'later' }) {
@@ -79,7 +80,9 @@ function UpdateDialog({ state, onLater, minimum }: {
                 {minimum && `Score submissions require RS Leaderboards ${minimum} or later. `}
                 Restart to install the update. RS Leaderboards may take a few seconds to reopen after installation.
             </p>
-            {message && <p role="status">{message}</p>}
+            <FeedbackLayer>
+                <Feedback message={message} polite />
+            </FeedbackLayer>
             <div className="update-actions">
                 <button onClick={() => void restart()} disabled={installing}>
                     <UpdateIcon kind="restart" />Restart now

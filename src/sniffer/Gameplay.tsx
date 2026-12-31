@@ -6,10 +6,18 @@ import { onOverlayEnabled, readOverlayEnabled } from '../overlay/enabled';
 import { useAuth } from '../ui/Session';
 import { errorMessage } from '../ui/api';
 import { useQueryClient } from '@tanstack/react-query';
+import type { WeeklyIntent } from '../weekly/WeeklyConfirmation';
 import type { GameOverlayState } from '../ui/desktop-state';
 
 
-type Runtime = { engine: Sniffer | null; error?: string; paused: boolean; retry: () => void };
+type Runtime = {
+    weekly?: WeeklyIntent;
+    setWeekly: (intent?: WeeklyIntent) => void;
+    engine: Sniffer | null;
+    error?: string;
+    paused: boolean;
+    retry: () => void;
+};
 const GameplayContext = createContext<Runtime | null>(null);
 
 // The account owns one engine; switching UI screens does not create another poller.
@@ -18,6 +26,7 @@ export function GameplayProvider({ children }: { children: ReactNode }) {
     const client = useQueryClient();
     const { pathname } = useLocation();
     const configuring = pathname === '/config';
+    const [weekly, setWeekly] = useState<WeeklyIntent>();
     const [engine, setEngine] = useState<Sniffer | null>(null);
     const [error, setError] = useState<string>();
     const [revision, setRevision] = useState(0);
@@ -62,7 +71,7 @@ export function GameplayProvider({ children }: { children: ReactNode }) {
             previousRevision = current;
             void client.invalidateQueries({
                 queryKey: ['resource'],
-                predicate: query => /^(stats|rank|ranks|scores):/.test(String(query.queryKey[1])),
+                predicate: query => /^(stats|rank|ranks|scores|weekly):/.test(String(query.queryKey[1])),
             });
         });
     }, [client, engine]);
@@ -121,7 +130,7 @@ export function GameplayProvider({ children }: { children: ReactNode }) {
     }, [auth.user_id, configuring, engine]);
 
     return (
-        <GameplayContext value={{ engine, error, paused: configuring, retry: () => setRevision((value) => value + 1) }}>
+        <GameplayContext value={{ weekly, setWeekly, engine, error, paused: configuring, retry: () => setRevision((value) => value + 1) }}>
             {children}
         </GameplayContext>
     );

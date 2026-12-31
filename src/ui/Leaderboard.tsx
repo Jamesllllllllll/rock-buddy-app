@@ -26,13 +26,14 @@ export function rankedScores(scores: Score[], mode: string) {
                 : approxEqual(score.badges, previous.badges) &&
                   approxEqual(score.score, previous.score));
         if (!tied) rank = index + 1;
-        return { ...score, rank };
+        return { ...score, rank: score.place ?? rank };
     });
 }
 
 // Render ranked scores with the current account highlighted and optional column controls.
-export function ScoresTable({ scores, mode, hiddenColumns = [], columnWidths, onColumnResize, columnOrder, onColumnReorder, font }: {
+export function ScoresTable({ scores, loading = false, mode, hiddenColumns = [], columnWidths, onColumnResize, columnOrder, onColumnReorder, font }: {
     scores: Score[];
+    loading?: boolean;
     mode: string;
     hiddenColumns?: ScoreColumn[];
     columnWidths?: ColumnWidths | null;
@@ -49,9 +50,11 @@ export function ScoresTable({ scores, mode, hiddenColumns = [], columnWidths, on
     const resizable = !!onColumnResize;
     const fixedWidths = resizable && !!columnWidths;
     const { table, minimums, measuredWidths } = useColumnMinimums(resizable && scores.length > 0, visibleColumns.map(column => column.id).join(','), font);
+    // Reuse the previous board's column proportions while the cells have no content.
+    const holdWidths = loading && !fixedWidths && visibleColumns.every(({ id }) => measuredWidths[id]);
     const widthOf = (id: ScoreColumn) => Math.max(columnWidths?.[id] ?? measuredWidths[id] ?? 64, minimums[id] || 0);
     const tableWidth = visibleColumns.reduce((total, { id }) => total + widthOf(id), 0);
-    if (!scores.length)
+    if (!loading && !scores.length)
         return (
             <p>
                 And this is where I would put my scores... <em>IF I HAD ONE!</em>
@@ -60,8 +63,14 @@ export function ScoresTable({ scores, mode, hiddenColumns = [], columnWidths, on
 
     return (
         <>
-            <table ref={table} className={`leaderboard-data${resizable ? ' resizable-columns' : ''}${fixedWidths ? ' fixed-columns' : ''}`} style={{ ...(fixedWidths ? { width: tableWidth } : {}), ...(font ? { fontFamily: tableFonts[font].family } : {}) }}>
-                {fixedWidths && <colgroup>{visibleColumns.map(({ id }) => <col key={id} style={{ width: widthOf(id) }} />)}</colgroup>}
+            <table ref={table} className={`leaderboard-data${resizable ? ' resizable-columns' : ''}${fixedWidths ? ' fixed-columns' : ''}`} style={{ ...(fixedWidths ? { width: tableWidth } : {}), tableLayout: holdWidths ? 'fixed' : undefined, ...(font ? { fontFamily: tableFonts[font].family } : {}) }}>
+                {(fixedWidths || holdWidths) && (
+                    <colgroup>
+                        {visibleColumns.map(({ id }) => (
+                            <col key={id} style={{ width: holdWidths ? widthOf(id) / tableWidth * 100 + '%' : widthOf(id) }} />
+                        ))}
+                    </colgroup>
+                )}
                 <thead>
                     <tr>
                         {visibleColumns.map(({ id, label }) => (
@@ -94,8 +103,14 @@ export function ScoresTable({ scores, mode, hiddenColumns = [], columnWidths, on
                         ))}
                     </tr>
                 </thead>
-                <tbody>
-                    {rankedScores(scores, mode).map((score) => (
+                <tbody aria-busy={loading || undefined} aria-label={loading ? 'Loading scores' : undefined}>
+                    {loading ? Array.from({ length: 6 }, (_, index) => (
+                        <tr key={index} aria-hidden="true">
+                            {visibleColumns.map(({ id }) => (
+                                <td key={id} data-column={id}><span className="score-placeholder" /></td>
+                            ))}
+                        </tr>
+                    )) : rankedScores(scores, mode).map((score) => (
                         <tr
                             key={score.user_id}
                             className={score.user_id === auth.user_id ? 'current-user' : undefined}

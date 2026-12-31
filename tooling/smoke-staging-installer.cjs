@@ -41,7 +41,7 @@ const product = beta ? 'Beta' : 'Staging';
     if (production) {
         assert.equal(updateFeed.provider, 'github');
         assert.equal(updateFeed.owner, 'tnt-coders');
-        assert.equal(updateFeed.repo, 'rock-buddy-app');
+        assert.equal(updateFeed.repo, 'rsleaderboards-app');
     } else if (beta) {
         assert.equal(updateFeed.provider, 'generic');
         assert.equal(updateFeed.url, 'https://github.com/Jamesllllllllll/rock-buddy-app/releases/download/desktop-beta/');

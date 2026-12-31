@@ -1,7 +1,6 @@
 const { app, BrowserWindow, clipboard, dialog, ipcMain, shell, screen } = require('electron');
 const Store = require('electron-store').default;
 const aesjs = require('aes-js');
-const http = require('http');
 const path = require('path');
 const openFileExplorer = require('open-file-explorer');
 const fs = require('fs');
@@ -15,6 +14,7 @@ const { createDesktopUpdates, updatesEnabled } = require('./desktop-updates');
 const { createSupportCheckout } = require('./support-checkout');
 const { isSupportLocation } = require('./support-link');
 const { restoreWindowState, trackWindowState, applyWindowSize } = require('./window-state');
+const { chooseWeeklyFile } = require('./weekly-file');
 const { createGameOverlay } = require('./game-overlay');
 const { createRocksmithWindowBounds } = require('./rocksmith-window');
 const { MINIMUM_SIZE } = require('./window-size');
@@ -271,10 +271,6 @@ function createWindow() {
     // Get screen width/height
     let screenWidth = 1024;
     let screenHeight = 768;
-    let addonsEnabled = false;
-    let addonsHost = 'localhost';
-    let addonsPort = 9001;
-
     const authData = store.get('auth_data');
     if (authData !== undefined) {
         const userId = authData['user_id'];
@@ -284,21 +280,6 @@ function createWindow() {
         if (savedScreenWidth !== undefined && savedScreenHeight !== undefined) {
             screenWidth = savedScreenWidth;
             screenHeight = savedScreenHeight;
-        }
-
-        const savedAddonsEnabled = store.get('user_data.' + userId + '.addons_enabled');
-        if (savedAddonsEnabled !== undefined) {
-            addonsEnabled = savedAddonsEnabled;
-        }
-
-        const savedAddonsHost = store.get('user_data.' + userId + '.addons_host');
-        if (savedAddonsHost !== undefined) {
-            addonsHost = savedAddonsHost;
-        }
-
-        const savedAddonsPort = store.get('user_data.' + userId + '.addons_port');
-        if (savedAddonsPort !== undefined) {
-            addonsPort = savedAddonsPort;
         }
     }
 
@@ -342,27 +323,56 @@ function createWindow() {
     // Hide the menu bar
     win.setMenuBarVisibility(false);
 
-    // Addon web server setup
-    let serverResponse = null;
-    let captureInterval = null;
-
-    // Start an HTTP server within your Electron app
-    const server = http.createServer((req, res) => {
-        res.setHeader('Access-Control-Allow-Origin', '*');
-        res.setHeader('Access-Control-Allow-Methods', 'GET');
-        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-        res.writeHead(200, { 'Content-Type': 'text/html' });
-        serverResponse = res; // store the response object for later updates
-    });
-
-    // Clear the interval when the window is closed to prevent errors
-    win.on('close', () => {
-        if (captureInterval !== null) {
-            clearInterval(captureInterval);
+    // Serialize source changes so logging out while starting OBS cannot leave a listener running.
+    const obs = require('./obs-source').createObsSource(store, app.getPath('userData'), demand => {
+        if (!win.isDestroyed()) {
+            win.webContents.send('obs-viewers', demand);
         }
-
-        server.close();
     });
+    let obsQueue = Promise.resolve();
+    ipcMain.handle('obs-source', (event, id, action) => {
+        if (event.sender !== win.webContents || !Number.isSafeInteger(id)) {
+            return null;
+        }
+        const change = obsQueue.then(async () => {
+            if (action === 'stop') {
+                obs.stop();
+                return null;
+            }
+            if (win.isDestroyed() || store.get('auth_data')?.user_id !== id) {
+                return null;
+            }
+            if (action === 'refresh-addons') {
+                obs.refreshAddons(id);
+                return null;
+            }
+            const url = await obs.start(id);
+            if (action === 'copy' && url) {
+                clipboard.writeText(url);
+            }
+            return url;
+        });
+        obsQueue = change.catch(() => {});
+        return change;
+    });
+    ipcMain.on('obs-state', (event, id, patch) => {
+        if (event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame) {
+            obs.publish(id, patch);
+        }
+    });
+    ipcMain.on('obs-frame', (event, id, svg) => {
+        if (event.sender === win.webContents) {
+            obs.update(id, svg);
+        }
+    });
+    // A reload or crash can bypass React's session cleanup.
+    win.webContents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
+        if (isMainFrame && !isSameDocument) {
+            obs.stop();
+        }
+    });
+    win.webContents.on('render-process-gone', () => obs.stop());
+    win.on('closed', () => obs.stop());
 
     // Remove reader cache files after a backend-requested cache refresh.
     ipcMain.on('clear-rocksniffer-cache', (event) => {
@@ -585,6 +595,17 @@ function createWindow() {
         store.delete(key);
     });
 
+    // A local file check belongs to the signed-in account that opened the picker.
+    ipcMain.handle('choose-weekly-file', async (event, userId, chartId) => {
+        const active = () => !win.isDestroyed() && event.sender === win.webContents &&
+            store.get('auth_data')?.user_id === userId;
+        if (!Number.isSafeInteger(userId) || !Number.isSafeInteger(chartId) || chartId < 1 || !active()) {
+            return null;
+        }
+        const result = await chooseWeeklyFile(dialog, win, userId, chartId);
+        return active() ? result : null;
+    });
+
     // Get a path on the system
     ipcMain.handle('get-path', async (event, defaultPath) => {
         const result = await dialog.showOpenDialog({
@@ -720,38 +741,6 @@ function createWindow() {
         return getRocksmithProfiles(steamUserDataPath, steamProfile);
     });
 
-    // Serve window screenshots to local streaming overlays while the addon server is enabled.
-    let enableAddons = (event, host, port) => {
-        server.on('error', (error) => {
-            console.log("Server error: " + error);
-        });
-
-        // Serve the content of your Electron window via the HTTP server
-        server.listen(port, host, () => {
-            console.log('Server running on ' + host + ':' + port);
-        });
-
-        if (captureInterval !== null) {
-            clearInterval(captureInterval);
-            captureInterval = null;
-        }
-
-        // Use the webContents object to send updates from your Electron app to the web page
-        captureInterval = setInterval(() => {
-            win.webContents.capturePage().then((image) => {
-                if (serverResponse !== null) {
-                    serverResponse.write(image.toDataURL());
-                    serverResponse.end();
-                }
-            }).catch((error) => {
-                console.error(error);
-                if (serverResponse !== null) {
-                    serverResponse.end();
-                }
-            });
-        }, 100);
-    }
-
     ipcMain.on('open-addons-folder', (event) => {
         if (isDev) {
             dialog.showMessageBox({
@@ -764,25 +753,6 @@ function createWindow() {
 
         openFileExplorer('addons');
     });
-
-    ipcMain.on('enable-addons', enableAddons);
-
-    // Stop screenshot capture and close the addon server together.
-    ipcMain.on('disable-addons', (event) => {
-        if (captureInterval !== null) {
-            clearInterval(captureInterval);
-            captureInterval = null;
-        }
-
-        if (server.listening) {
-            console.log("Addons server stopped.");
-            server.close();
-        }
-    });
-
-    if (addonsEnabled) {
-        enableAddons(null, addonsHost, addonsPort);
-    }
 
     win.loadFile('src/index.html');
 

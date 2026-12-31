@@ -68,6 +68,8 @@ export const API = {
     storeDelete: async (key: string) => ipcRenderer.invoke('store-delete', key),
 
     // Use native file pickers and filesystem helpers for local game data.
+    chooseWeeklyFile: (userId: number, chartId: number): Promise<{ fingerprint: string } | { error: string } | null> =>
+        ipcRenderer.invoke('choose-weekly-file', userId, chartId),
     getPath: async (defaultPath: string) => ipcRenderer.invoke('get-path', defaultPath),
     getSFXFilePath: async (defaultPath: string) => ipcRenderer.invoke('get-sfx-file-path', defaultPath),
     directoryExists: async (path: string) => ipcRenderer.invoke('directory-exists', path),
@@ -91,11 +93,16 @@ export const API = {
     resolveRocksmithConfig: async () => ipcRenderer.invoke('resolve-rocksmith-config'),
     getRocksmithProfiles: async (steamUserDataPath: string, steamProfile: string) => ipcRenderer.invoke('get-rocksmith-profiles', steamUserDataPath, steamProfile),
 
-    // Control the screenshot server used by streaming addons.
-    openAddonsFolder: async () => ipcRenderer.send('open-addons-folder'),
-    enableAddons: async (host: string, port: number) => ipcRenderer.send('enable-addons', host, port),
-    disableAddons: async () => ipcRenderer.send('disable-addons'),
+    obsSource: (id: number, action: 'start' | 'stop' | 'copy' | 'refresh-addons'): Promise<string | null> =>
+        ipcRenderer.invoke('obs-source', id, action),
+    onObsViewers: (callback: (value: { id: number; html: boolean; images: boolean }) => void) =>
+        subscribe('obs-viewers', callback),
+    obsState: (id: number, patch: Partial<import('./obs/layout').OverlayState> | null | undefined) =>
+        ipcRenderer.send('obs-state', id, patch),
+    obsFrame: (id: number, svg: string) => ipcRenderer.send('obs-frame', id, svg),
 
+    // Open the optional streaming PC client files.
+    openAddonsFolder: async () => ipcRenderer.send('open-addons-folder'),
 };
 
 contextBridge.exposeInMainWorld('api', API);

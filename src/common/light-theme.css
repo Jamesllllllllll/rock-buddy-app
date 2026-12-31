@@ -144,9 +144,6 @@ input, select { color: #202024; background: #e7e2ef; }
     color: #635a6d;
 }
 
-.app-shell[data-theme="light"] #support-status.error {
-    color: #9b1515;
-}
 
 .app-shell[data-theme="light"] .support-page :is(button, input):focus-visible,
 .app-shell[data-theme="light"] .frequency input:focus-visible + span {

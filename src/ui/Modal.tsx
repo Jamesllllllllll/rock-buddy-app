@@ -1,3 +1,4 @@
+import { FeedbackLayer } from './Feedback';
 import { useEffect, useRef, type ReactNode } from 'react';
 
 // Native dialogs provide focus trapping and Escape handling without extra roots.
@@ -53,7 +54,7 @@ export function Modal({
                 ×
             </button>
             <h2 title={title}>{title}{titleAccessory}</h2>
-            {children}
+            <FeedbackLayer>{children}</FeedbackLayer>
         </dialog>
     );
 }
