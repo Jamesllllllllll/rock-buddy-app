@@ -1091,8 +1091,8 @@ test('A nomination keeps its vote button when gaining and losing a place', async
     mockApi();
     const backend = window.api.requestBackend;
     const next = Date.now() + 100000;
-    const first = { id: 21, artist: 'Band', title: 'First', missing: [], ready: true, support: 4 };
-    const second = { ...first, id: 22, title: 'Second', ready: false };
+    const first = { id: 21, artist: 'Band', title: 'First', missing: [], ready: true, support: 4, own: true };
+    const second = { ...first, id: 22, title: 'Second', ready: false, own: false };
     const missing = { ...first, id: 23, title: 'Incomplete', missing: ['Bass'] };
     const votes: unknown[] = [];
     let mine = false;
@@ -1107,12 +1107,14 @@ test('A nomination keeps its vote button when gaining and losing a place', async
             return {};
         }
         const nominations = mine ? [{ ...second, support: 5, mine: 1 }, first] : [first, second, missing];
-        return { now: Date.now(), next, first: next + 100000, opens: 0, ballot: [], nominations, board: null };
+        return { now: Date.now(), next, first: next + 100000, opens: 0, ballot: [], nominationsRemaining: 0, nominationsReset: next, nominations, board: null };
     };
     render(<MemoryRouter initialEntries={['/weekly']}><App /></MemoryRouter>);
     const button = await screen.findByRole('button', { name: 'Upvote for Second by Band, 4 votes' });
     const list = screen.getByRole('list', { name: 'Community nominations' });
     assert.ok(list.lastElementChild?.contains(button));
+    assert.ok(screen.queryByRole('button', { name: /Upvote for First/ }) === null);
+    assert.equal(screen.getByText('Yours').parentElement?.textContent, 'Yours4');
     assert.ok(screen.queryByText('Incomplete') === null);
     assert.ok(screen.getByText('Awaiting match').isConnected);
 

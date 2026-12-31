@@ -36,7 +36,7 @@ module.exports = {
     } : {
         provider: 'github',
         owner: 'tnt-coders',
-        repo: 'rock-buddy-app',
+        repo: 'rsleaderboards-app',
         releaseType: target === 'production-beta' ? 'prerelease' : 'release',
     },
 };

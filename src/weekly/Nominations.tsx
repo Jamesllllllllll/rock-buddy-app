@@ -16,6 +16,7 @@ export type Chart = {
     unavailable?: boolean;
     eligible: number;
     mine: number | null;
+    own?: boolean;
     reported?: boolean;
     support: number;
     total: number;
@@ -216,21 +217,28 @@ export function Nominations({ charts, now, locked, onVote, onReport }: ListProps
                     const action = chart.mine ? 'Remove upvote' : 'Upvote';
                     return (
                         <li className="nomination-columns" key={chart.id} data-voted={!!chart.mine}>
-                            <button type="button" className="vote-toggle" title={action}
-                                aria-disabled={locked} aria-pressed={!!chart.mine}
-                                aria-label={action + ' for ' + chart.title + ' by ' + chart.artist +
-                                    ', ' + chart.support + (chart.support === 1 ? ' vote' : ' votes')}
-                                onClick={() => {
-                                    if (!locked) {
-                                        onVote(chart);
-                                    }
-                                }}>
-                                <svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor"
-                                    strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
-                                    <path d="M12 3 2.5 13H8v8h8v-8h5.5L12 3Z" />
-                                </svg>
-                                <span>{chart.support}</span>
-                            </button>
+                            {chart.own ? (
+                                <span className="vote-toggle own-nomination" title="You nominated this song">
+                                    <small>Yours</small>
+                                    <span>{chart.support}</span>
+                                </span>
+                            ) : (
+                                <button type="button" className="vote-toggle" title={action}
+                                    aria-disabled={locked} aria-pressed={!!chart.mine}
+                                    aria-label={action + ' for ' + chart.title + ' by ' + chart.artist +
+                                        ', ' + chart.support + (chart.support === 1 ? ' vote' : ' votes')}
+                                    onClick={() => {
+                                        if (!locked) {
+                                            onVote(chart);
+                                        }
+                                    }}>
+                                    <svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor"
+                                        strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
+                                        <path d="M12 3 2.5 13H8v8h8v-8h5.5L12 3Z" />
+                                    </svg>
+                                    <span>{chart.support}</span>
+                                </button>
+                            )}
                             <ChartDetails chart={chart} now={now} onReport={() => setReportId(chart.id)} />
                         </li>
                     );

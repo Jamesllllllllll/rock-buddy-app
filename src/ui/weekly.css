@@ -283,6 +283,15 @@
     font-size: 14px;
     font-variant-numeric: tabular-nums;
 }
+.own-nomination {
+    box-sizing: border-box;
+    background: none;
+    border-color: transparent;
+}
+.own-nomination small {
+    font-size: 11px;
+    color: var(--muted);
+}
 .vote-toggle svg {
     fill: none;
 }

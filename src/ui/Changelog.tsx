@@ -5,6 +5,13 @@ import { useDesktopState } from './useDesktopState';
 
 // These notes describe the code bundled with this installer, including beta builds.
 const currentChanges = [
+    'Nominate two songs a week, upvote other players’ picks and vote for the next Weekly Challenge.',
+    'Play the winning chart on standard Lead, Rhythm or Bass. New verified runs compete on a separate weekly leaderboard.',
+    'Add one OBS Browser Source and customize it with editable presets, a dark default theme or your own CSS.',
+    'Sniffer starts loading scores immediately. OBS keeps the previous leaderboard visible until the next one is ready.',
+];
+
+const version1120 = [
     'Sniffer supports RS Extended Range charts for the September 2022 build of Rocksmith 2014 Remastered.',
     'Enable the in-game overlay to see live stats and leaderboard placement. Right-click it to customize its appearance and drag it to save separate positions for browsing and playing.',
     'Lock your preferred path in Config to keep it selected in Search and Sniffer, including charts without that arrangement.',
@@ -21,8 +28,13 @@ const currentChanges = [
 ];
 
 // Summaries from the official GitHub release notes; missing versions are omitted.
-// https://github.com/tnt-coders/rock-buddy-app/releases
+// https://github.com/tnt-coders/rsleaderboards-app/releases
 const previousReleases = [
+    {
+        version: '1.12.1',
+        changes: ['Windows setup, the app and shortcuts now use the RS Leaderboards name.'],
+    },
+    { version: '1.12.0', changes: version1120 },
     {
         version: '1.12.0-beta5',
         changes: [

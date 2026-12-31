@@ -4,7 +4,7 @@ import { useDesktopState } from './useDesktopState';
 import type { DesktopUpdateState } from './desktop-state';
 import { Changelog } from './Changelog';
 
-const latestDesktopRelease = 'https://github.com/tnt-coders/rock-buddy-app/releases/latest';
+const latestDesktopRelease = 'https://github.com/tnt-coders/rsleaderboards-app/releases/latest';
 
 // Keep the action icons small and let the adjacent text name each control.
 function UpdateIcon({ kind }: { kind: 'download' | 'restart' | 'later' }) {

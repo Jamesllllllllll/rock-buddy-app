@@ -615,7 +615,8 @@ function WeeklyRules() {
                 <li>
                     <h2>Vote for next week’s song</h2>
                     <p>
-                        We draw up to three matched songs. Each gets one chance plus one per upvote.
+                        Upvote as many other players’ nominations as you like. We draw up to three matched
+                        songs, each with one chance plus one per upvote.
                         You can change your vote until voting closes. A random draw breaks ties.
                         Runners-up keep their upvotes and skip the next ballot.
                     </p>
