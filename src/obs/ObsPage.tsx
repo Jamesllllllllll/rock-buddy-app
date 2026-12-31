@@ -136,6 +136,7 @@ export function ObsPage() {
     const { library, settings: s, error, sourceUrl, retry } = useContext(Context)!;
     const { engine, paused } = useGameplay();
     const [live, setLive] = useState<ReturnType<typeof displayData>>(null);
+    const [pending, setPending] = useState(false);
     const [demo, setDemo] = useState(false);
     const [copy, setCopy] = useState('');
 
@@ -144,7 +145,13 @@ export function ObsPage() {
         if (!engine || paused) {
             return;
         }
-        const refresh = () => setLive(displayData(engine.getSnapshot(), id));
+        let previous: ReturnType<typeof displayData> = null;
+        const refresh = () => {
+            const snapshot = engine.getSnapshot();
+            previous = displayData(snapshot, id, 30, previous);
+            setLive(previous);
+            setPending(!!snapshot.song && !snapshot.error && !!snapshot.leaderboard.pending && !previous);
+        };
         refresh();
         const timer = window.setInterval(refresh, 250);
         return () => window.clearInterval(timer);
@@ -207,7 +214,7 @@ export function ObsPage() {
             <div className="obs-grid">
                 <section>
                     <div className="feature-bar">
-                        <strong>{demo || !live ? 'Sample preview' : 'Live preview'}</strong>
+                        <strong>{demo || (!live && !pending) ? 'Sample preview' : 'Live preview'}</strong>
                         <span>
                             {preview.width} × {preview.height} px
                         </span>
@@ -218,7 +225,7 @@ export function ObsPage() {
                             </label>
                         )}
                     </div>
-                    <Preview state={state} />
+                    <Preview state={state} blank={pending && !demo} />
                 </section>
                 <section className="obs-options">
                     <TemplateEditor library={library} draft={draft} edit={edit} />

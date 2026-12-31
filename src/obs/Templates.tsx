@@ -56,6 +56,8 @@ Truncate long titles and names. Preserve the .is-me highlight regardless of rank
 Use .progress-fill with transform: scaleX(var(--rs-progress)) and transform-origin: left.
 The app updates the fraction from 0 to 1 four times a second. Avoid continuous animations unless requested.
 Stats, verification marks, progress and the table may be absent. Paths include lead, rhythm and bass.
+Keep .path and the optional .weekly-challenge span (" · Weekly Challenge") on one line in .arrangement.
+The root gets data-weekly="true" during a challenge. Keep the same height. Do not add a game mode label.
 In data-mode="score-attack", .score replaces .mastery and .streak. Target classes instead of column positions.
 Keep the stylesheet under ${cssLimit} characters. Here is the HTML with fictional data.
 

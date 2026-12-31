@@ -6,6 +6,7 @@ export interface AuthData {
 
 // Preserve the API's numeric flags and missing history values at the renderer boundary.
 export interface Score {
+    place?: number;
     user_id: number;
     username: string;
     king: boolean | 0 | 1;

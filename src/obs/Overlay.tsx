@@ -35,11 +35,15 @@ export function OverlayMarkup({ state }: { state: OverlayState }) {
     const { track, metrics, progress, layout, rows } = state;
     return (
         <section className="rs-overlay" data-layout-version="1" data-path={track.path.toLowerCase()}
-            data-mode={track.mode === 'Learn a Song' ? 'learn-a-song' : 'score-attack'}>
+            data-weekly={track.weekly || undefined}
+            data-mode={track.mode === 'las' ? 'learn-a-song' : 'score-attack'}>
             {layout.song && (
                 <header className="song">
                     <h1 className="song-heading"><span className="artist">{track.artist}</span> – <span className="title">{track.title}</span></h1>
-                    <div className="arrangement"><span className="path">{track.path}</span> · <span className="mode">{track.mode}</span></div>
+                    <div className="arrangement">
+                        <span className="path">{track.path}</span>
+                        {track.weekly && <span className="weekly-challenge"> · Weekly Challenge</span>}
+                    </div>
                 </header>
             )}
             {metrics && (metrics.hits || metrics.time) && (

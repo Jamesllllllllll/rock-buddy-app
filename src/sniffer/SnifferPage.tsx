@@ -16,7 +16,7 @@ function SnifferView({ engine }: { engine: Sniffer }) {
     const columns = useSnifferColumns(auth.user_id);
     const state = useSyncExternalStore(engine.subscribe, engine.getSnapshot);
     const [popup, setPopup] = useState<'verification' | 'version'>();
-    const song = state.song;
+    const song = state.leaderboard.pending ? null : state.song;
     const live = state.live;
     const notes = live?.noteData;
     const missingLockedPath = state.pathLocked && !state.paths.some((path) => path.toLowerCase() === state.path);
@@ -31,6 +31,7 @@ function SnifferView({ engine }: { engine: Sniffer }) {
         <main className="sniffer-page">
             <div className="page-heading">
                 <h1>Leaderboard Sniffer</h1>
+                {song && state.leaderboard.weekly && <strong className="sniffer-weekly">Weekly Challenge</strong>}
                 {state.lurkMode && <strong className="lurk-mode-notice">LURK MODE ON (SCORES WILL NOT BE RECORDED)</strong>}
                 <div className="sniffer-actions">
                     <span role="status">{state.status}</span>
@@ -38,7 +39,7 @@ function SnifferView({ engine }: { engine: Sniffer }) {
                         disabled={!state.canSnort} onClick={() => engine.queueSnort()}>Snort</button>}
                 </div>
             </div>
-            <Feedback message={state.error || ''} polite />
+            <Feedback message={state.error || state.syncWarning || ''} polite />
             {song && (
                 <>
                     <div className="sniffer-summary">
@@ -122,11 +123,14 @@ function SnifferView({ engine }: { engine: Sniffer }) {
                         {!missingLockedPath && state.leaderboard.message && (
                             <p role="status">{state.leaderboard.message}</p>
                         )}
-                        {!missingLockedPath && state.leaderboard.scores && (
+                        {state.leaderboard.weekly && !state.leaderboard.scores?.length && (
+                            <p>No verified scores for this arrangement yet this week.</p>
+                        )}
+                        {!missingLockedPath && state.leaderboard.scores && (!state.leaderboard.weekly || state.leaderboard.scores.length > 0) && (
                             <ScoresTable
                                 scores={state.leaderboard.scores}
                                 mode={state.leaderboard.mode}
-                                hiddenColumns={columns.hidden}
+                                hiddenColumns={state.leaderboard.weekly ? [...columns.hidden, 'lastPlayed', 'playCount'] : columns.hidden}
                                 columnWidths={columns.widths}
                                 onColumnResize={columns.resize}
                                 columnOrder={columns.order} onColumnReorder={columns.reorder} font={columns.font}

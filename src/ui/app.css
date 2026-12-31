@@ -269,6 +269,14 @@ main > h2 {
     gap: 5px;
     margin-left: auto;
 }
+.sniffer-weekly {
+    color-scheme: var(--select-scheme);
+    font-size: 13px;
+    color: light-dark(#804500, #ffd47b);
+    background: light-dark(#fff1cd, #493719);
+    padding: 3px 9px;
+    border-radius: 5px;
+}
 .lurk-mode-notice {
     color: #ff6666;
     font-size: 12px;

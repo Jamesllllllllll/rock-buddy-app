@@ -26,7 +26,7 @@ export function rankedScores(scores: Score[], mode: string) {
                 : approxEqual(score.badges, previous.badges) &&
                   approxEqual(score.score, previous.score));
         if (!tied) rank = index + 1;
-        return { ...score, rank };
+        return { ...score, rank: score.place ?? rank };
     });
 }
 

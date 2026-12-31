@@ -47,6 +47,7 @@ function presetCss(s: Settings, fields: ReturnType<typeof scoreColumns>, line: n
 .song-heading { margin: 0; font-size: 115%; }
 .arrangement, th { color: ${color(s.heading)}; }
 .arrangement { font-weight: 600; font-size: 83%; text-transform: uppercase; }
+.weekly-challenge { color: ${color(s.highlight)}; font-weight: 700; }
 .stats { font-weight: 500; font-size: 85%; }
 .progress { height: 9px; }
 .progress-fill {

@@ -22,9 +22,11 @@ export function usePublisher(id: number, settings: Settings, theme?: Theme) {
         let mode = '';
         let lastSent = 0;
         let idle = false;
+        let lastDisplay: Display | null = null;
 
         const publish = () => {
-            const data = engine && !paused ? displayData(engine.getSnapshot(), id, options.rows) : null;
+            const data = engine && !paused ? displayData(engine.getSnapshot(), id, options.rows, lastDisplay) : null;
+            lastDisplay = data;
             if (!data) {
                 if (!idle) {
                     if (viewers.html) {

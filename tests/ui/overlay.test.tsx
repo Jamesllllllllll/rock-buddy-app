@@ -1,4 +1,6 @@
 import './dom';
+import { OverlayMarkup } from '../../src/obs/Overlay';
+import { layout, overlayState } from '../../src/obs/layout';
 import { defaults, displayData, frame } from '../../src/obs/frame';
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
@@ -255,9 +257,45 @@ test('OBS only renders escaped display fields for the selected arrangement', () 
     const image = frame({ ...defaults, opacity: 0 }, displayData(state, me)!);
     assert.match(image.svg, /&lt;script&gt;&amp;/);
     assert.match(image.svg, /fill-opacity="0"/);
+    assert.match(image.svg, />LEAD<\/text>/);
+    for (const mode of ['las', 'sa']) {
+        const data = displayData({ ...state, mode, leaderboard: { ...state.leaderboard, mode } }, me)!;
+        const view = render(<OverlayMarkup state={overlayState(data, layout(defaults, mode))} />);
+        assert.equal(view.container.querySelector('.arrangement')?.textContent, 'lead');
+        assert.equal(view.container.querySelector('.rs-overlay')?.getAttribute('data-mode'),
+            mode === 'las' ? 'learn-a-song' : 'score-attack');
+        assert.doesNotMatch(frame(defaults, data).svg, /Learn a Song|Score Attack/);
+        view.unmount();
+    }
     assert.ok(!image.svg.includes('<script>'));
     assert.ok(!image.svg.includes('psarcFileHash'));
     state.path = 'bass';
-    assert.equal(displayData(state, me)?.rows.length, 0);
+    assert.ok(displayData(state, me) === null);
     assert.equal(displayData({ ...state, song: null }, me), null);
+});
+
+test('OBS waits for a complete board and freezes the entire previous song while switching', () => {
+    const first = menuState();
+    first.leaderboard.scores = [score(me, true, .95)];
+    const ready = displayData(first, me)!;
+    const next = menuState({
+        song: { ...first.song!, songID: 'next', songName: 'Next song' },
+        leaderboard: { mode: 'las', scores: null, message: '', pending: true },
+    });
+    assert.ok(displayData(next, me) === null);
+    assert.ok(displayData(next, me, 8, ready) === ready);
+    assert.ok(displayData({ ...next, error: 'Disconnected' }, me, 8, ready) === null);
+    assert.ok(displayData(next, me, 8, { ...ready, validUntil: 1 }) === null);
+
+    next.leaderboard = { mode: 'las', scores: [], message: '', weekly: true,
+        selection: { ...leadSelection, songId: 'next' } };
+    const weekly = displayData(next, me, 8, ready)!;
+    assert.equal(weekly.track.title, 'Next song');
+    assert.equal(weekly.rows.length, 0);
+    const design = layout(defaults, 'las');
+    const view = render(<OverlayMarkup state={overlayState(weekly, design)} />);
+    assert.equal(view.container.querySelector('.arrangement')?.textContent, 'lead · Weekly Challenge');
+    assert.equal(view.container.querySelector('.rs-overlay')?.getAttribute('data-weekly'), 'true');
+    assert.equal(frame(defaults, weekly).height, frame(defaults, { ...weekly, track: ready.track }).height);
+    assert.match(frame(defaults, weekly).svg, /WEEKLY CHALLENGE/);
 });

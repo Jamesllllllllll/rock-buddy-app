@@ -9,14 +9,14 @@ const previewDocument = `<!doctype html><html><head>
 <style>html,body{height:100%;margin:0;background:transparent;overflow:hidden}</style>
 </head><body></body></html>`;
 
-export function Preview({ state }: { state: OverlayState }) {
+export function Preview({ state, blank }: { state: OverlayState; blank?: boolean }) {
     const [body, setBody] = useState<HTMLElement | null>(null);
     return (
         <div className="obs-preview">
             <iframe title="OBS overlay preview" sandbox="allow-same-origin" tabIndex={-1}
                 style={{ aspectRatio: state.layout.width + ' / ' + state.layout.height }}
                 srcDoc={previewDocument} onLoad={e => setBody(e.currentTarget.contentDocument?.body ?? null)} />
-            {body && createPortal(<Overlay state={state} />, body)}
+            {body && !blank && createPortal(<Overlay state={state} />, body)}
         </div>
     );
 }

@@ -53,7 +53,7 @@ export function gameOverlayLine(state: SnifferState, userId: number): GameOverla
 // Describe the selected arrangement's leaderboard and this account's place on it.
 function leaderboardSummary(state: SnifferState, userId: number): string {
     const pathName = state.paths.find((path) => path.toLowerCase() === state.path);
-    const label = pathName ?? capitalize(state.path);
+    const label = (state.leaderboard.weekly ? 'Weekly Challenge · ' : '') + (pathName ?? capitalize(state.path));
     if (!pathName) return `${label} · not available`;
 
     // Countdown and snort messages are routine loading states; other messages explain a problem.

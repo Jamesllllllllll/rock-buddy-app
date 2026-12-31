@@ -3,6 +3,7 @@ const test = require('node:test');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
+const { BoardCache } = require('tsx/cjs/api').require('../src/sniffer/boards.ts', __filename);
 
 test('no selected local save still syncs the catalog and records a new verified run', async () => {
     const sent = [];
@@ -17,7 +18,7 @@ test('no selected local save still syncs the catalog and records a new verified 
             compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
         }).outputText;
         vm.runInNewContext(source, { exports, window,
-            require: () => ({ logMessage() {},
+            require: () => ({ BoardCache, logMessage() {},
                 getAvailablePaths: paths,
                 post: async (url, body) => { sent.push({ url, body }); return { success: true }; } }),
         });

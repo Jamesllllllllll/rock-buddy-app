@@ -434,13 +434,26 @@ respect the user's Beta Testing preference. Official versions use `beta.N` so Gi
 can select the next beta and later stable release. Only the API request version
 is translated to the existing `betaN` syntax; no backend deployment is required. No downgrade is allowed. The test installer uses a separate generic
 feed at the fork's `desktop-beta` release and never installs production builds.
-Instant snorts require **Beta Testing** to be enabled and an update check that
+Leaderboard reads start immediately for everyone. The Sniffer caches up to 32
+boards per session. Revisiting a board within 60 seconds (10 for Weekly) uses
+the cached result. Older entries can display while updating for up to five
+minutes from the original read (30 seconds for Weekly), capped at rollover.
+Manual Snort, profile changes and verified submissions refresh affected scores.
+
+Run `npm run preview:scores` to open a local development server at
+`http://127.0.0.1:8798/`. The browser runs the built renderer with simulated
+song selection and the public website's first page of scores for five songs.
+The Weekly demo is fictional. No production credentials, syncs or uploads are
+used. The OBS tab supplies a local source while this preview is running.
+Use one preview tab at a time. Only Sniffer and OBS are wired for this preview.
+
+Instant history syncs require **Beta Testing** to be enabled and an update check that
 includes prereleases to confirm the installed version is current. That version
 can be a beta or regular release. A newer release restores the three-second delay;
 downloading it does not qualify until it is installed. Late update results apply
 without restarting the sniffer. During Windows acceptance, check for updates from
 the changelog with Beta Testing enabled and select another song to confirm the
-countdown disappears when current. Disabling Beta Testing restores the delay.
+history sync starts immediately when current. Disabling Beta Testing restores the sync delay.
 
 Source/local/custom-server launches cannot update themselves.
 

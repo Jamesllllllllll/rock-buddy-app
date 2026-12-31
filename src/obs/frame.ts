@@ -75,7 +75,6 @@ export type Settings = typeof defaults;
 
 type Scores = NonNullable<SnifferState['leaderboard']['scores']>;
 type Rows = typeof sample.rows;
-const noRows: Rows = [];
 const formatted = new WeakMap<Scores, { userId: number; limit: number; mode: string; rows: Rows }>();
 
 // The reader replaces the scores array when rankings change. Reuse the same cells between notes.
@@ -100,7 +99,7 @@ function formatRows(scores: Scores, userId: number, limit: number, mode: string)
 }
 
 // Only display values from the public Sniffer view. Never pass the engine or auth object to OBS.
-export function displayData(state: SnifferState, userId: number, limit = 30) {
+export function displayData(state: SnifferState, userId: number, limit = 30, previous: typeof sample | null = null) {
     if (!state.song || state.error) {
         return null;
     }
@@ -112,31 +111,39 @@ export function displayData(state: SnifferState, userId: number, limit = 30) {
             selection.chartHash === song.psarcFileHash &&
             selection.path === path &&
             (mode !== 'sa' || selection.difficulty === difficulty));
-    const scores = same && leaderboard.mode === mode ? leaderboard.scores : null;
+    // Freeze the entire last frame during a lookup, including its title, metrics and progress.
+    // An empty array is a completed board. No selection, faults and unsupported charts clear it.
+    if (!same || leaderboard.mode !== mode || leaderboard.pending) {
+        return previous && previous.validUntil > Date.now() ? previous : null;
+    }
+    const scores = leaderboard.scores;
+    const validUntil = leaderboard.validUntil ?? Infinity;
+    if (!scores || validUntil <= Date.now()) return null;
     const notes = live?.noteData;
     const accuracy = notes ? Number(notes.Accuracy).toFixed(2) + '%' : '';
     const hits = notes ? notes.TotalNotesHit + '/' + notes.TotalNotes + ' notes' : '';
     const streak = notes ? 'Streak ' + notes.CurrentHitStreak + '/' + notes.HighestHitStreak : '';
     const time = live?.active ? durationString(live.songTimer) + ' / ' + durationString(live.songLength) : '';
-    const modeLabel = mode === 'las' ? 'Learn a Song' : 'Score Attack ' + difficulty;
     return {
-        track: { artist: song.artistName, title: song.songName, path, mode: modeLabel },
+        validUntil,
+        track: { artist: song.artistName, title: song.songName, path, mode, weekly: !!leaderboard.weekly },
         metrics: { accuracy, hits, streak, time },
         song: song.artistName + ' – ' + song.songName,
         mode,
-        path: path.toUpperCase() + '  ·  ' + modeLabel,
+        path: path.toUpperCase(),
         stats: [accuracy, hits, streak, time].filter(Boolean).join('    ·    '),
         progress:
             live?.active && live.songLength ? Math.min(1, Math.max(0, live.songTimer / live.songLength)) : 0,
-        rows: scores ? formatRows(scores, userId, limit, mode) : noRows,
+        rows: formatRows(scores, userId, limit, mode),
     };
 }
 
 export const sample = {
-    track: { artist: 'Neon Coast', title: 'Night Drive', path: 'Lead', mode: 'Learn a Song' },
+    validUntil: Infinity,
+    track: { artist: 'Neon Coast', title: 'Night Drive', path: 'Lead', mode: 'las', weekly: false },
     metrics: { accuracy: '96.50%', hits: '193/200 notes', streak: 'Streak 42/88', time: '1:46 / 3:42' },
     song: 'Neon Coast – Night Drive',
-    path: 'LEAD  ·  Learn a Song',
+    path: 'LEAD',
     mode: 'las',
     stats: '96.50%    ·    193/200 notes    ·    Streak 42/88    ·    1:46 / 3:42',
     progress: 0.48,
@@ -192,7 +199,7 @@ export function frame(settings: Settings, data: typeof sample) {
     if (s.song) {
         text(data.song, s.text, 16, width - 32, 700, s.size * 1.15);
         y += line;
-        text(data.path, s.heading, 16, width - 32, 600, s.size * 0.83);
+        text(data.track.weekly ? data.path + '  ·  WEEKLY CHALLENGE' : data.path, s.heading, 16, width - 32, 600, s.size * 0.83);
         y += line;
     }
     if (s.stats && data.stats) {

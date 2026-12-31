@@ -11,6 +11,7 @@
         "test": "tsc --noEmit -p tests/tsconfig.json && node --test --test-concurrency=2 --test-timeout=30000 tests/*.test.js && tsx --tsconfig tests/tsconfig.json --test --test-concurrency=2 --test-timeout=30000 tests/ui/*.test.tsx",
         "start:staging": "npm run build && electron . --backend=staging",
         "start:local": "npm run build && electron . --backend=local",
+        "preview:scores": "npm run build:renderer && node tooling/score-preview/server.cjs",
         "package:desktop": "npm run build:renderer:production && electron-builder --config electron-builder.release.cjs --win nsis --x64 --publish never",
         "build:renderer": "node tooling/clean-renderer.cjs && tsc && webpack --mode=development",
         "start:beta": "npm run build && electron . --backend=beta",

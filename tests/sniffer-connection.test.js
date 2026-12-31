@@ -3,6 +3,7 @@ const test = require('node:test');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
+const { BoardCache } = require('tsx/cjs/api').require('../src/sniffer/boards.ts', __filename);
 
 // Exercise the actual sniffer loop with an unresolved server sync and a working local reader.
 function loadSniffer(api = {}) {
@@ -12,7 +13,7 @@ function loadSniffer(api = {}) {
     }).outputText;
     vm.runInNewContext(source, {exports,Date,clearInterval,
         window:{sessionStorage:{getItem:()=>'{"user_id":1}'},api:{setGameplayActive(){}, storeGet: async () => null, ...api}},
-        require:()=>({
+        require:()=>({ BoardCache,
             approxEqual: (a, b, tolerance = 0.0001) => Math.abs(a - b) <= tolerance,
             getAvailablePaths: arrangements => arrangements,
             logMessage(){}, showExclusive(){}, showError:error=>assert.fail(String(error)),
@@ -415,7 +416,7 @@ test('a new save while a test version is selected does not queue a snort every r
 });
 
 test('a regular chart with the same song ID as a test version loads its own leaderboard', async () => {
-    const Sniffer = loadSniffer();
+    const Sniffer = loadSniffer({ getHost: async () => 'https://example.invalid' });
     const rocksmith = { importHistory: true, newProfileDataAvailable: async () => false, getProfileData: async () => null };
     const sniffer = new Sniffer(rocksmith, {}, { enabled: () => false, disable() {} }, { user_id: 1 });
     const song = { songID: 'song', toolkit: { author: 'Charter', version: 'test' } };
@@ -426,10 +427,12 @@ test('a regular chart with the same song ID as a test version loads its own lead
     await sniffer.checkSnort(testChart);
     assert.equal(sniffer.getSnapshot().leaderboard.message, 'Test versions of songs are not supported.');
 
-    // The new chart file starts a fresh countdown instead of keeping the test-version state.
+    // Reading the regular chart must not wait for its separate history sync.
+    sniffer.send = async () => [];
+    await sniffer.showLeaderboard(regularChart);
     await sniffer.checkSnort(regularChart);
     assert.equal(sniffer._snorted, false);
-    assert.match(sniffer.getSnapshot().leaderboard.message, /^Snorting data in/);
+    assert.equal(sniffer.getSnapshot().leaderboard.scores.length, 0);
 });
 
 test('syncing the previous Nonstop Play song leaves the next song free to load its leaderboard', async () => {
@@ -446,7 +449,7 @@ test('syncing the previous Nonstop Play song leaves the next song free to load i
 
     const synced = [];
     const shown = [];
-    sniffer.syncWithServer = async (snortData) => { synced.push(snortData.song_key); return true; };
+    sniffer.syncWithServer = async (snortData) => { synced.push(snortData.song_key); return { newVersion: false }; };
     sniffer.showLeaderboard = async (data) => { shown.push(data.songDetails.songID); };
 
     // Selecting the next song syncs the previous song's new save first.
@@ -564,4 +567,125 @@ test('a note counter reset during the overlay remains visible to the Riff Repeat
     assert.match(resumed.verificationMessage, /riff repeater/i);
     await frame(0, 'None');
     assert.deepEqual(submissions, []);
+});
+
+function boardSong(songID) {
+    return {
+        songDetails: {
+            songID, psarcFileHash: 'chart-' + songID, arrangements: [{ name: 'Lead', hash: 'id' }],
+            toolkit: { version: '1' },
+        },
+        memoryReadout: { gameStage: 'LAS_SongList', songTimer: 0, noteData: null },
+    };
+}
+
+test('the Sniffer reads immediately during a slow sync and coalesces A-B-A lookups', async () => {
+    const Sniffer = loadSniffer({ getHost: async () => 'https://example.invalid' });
+    const sniffer = new Sniffer({}, {}, { enabled: () => false }, { user_id: 1 });
+    const pending = new Map();
+    let selected = boardSong('one');
+    let reads = 0;
+    sniffer.sniff = async () => selected;
+    sniffer.checkSnort = () => new Promise(() => {});
+    sniffer.send = async (url, body) => {
+        reads++;
+        assert.ok(url.endsWith('get_scores_las.php'));
+        assert.equal(body.prefer_weekly, true);
+        return new Promise(resolve => pending.set(body.song_key, resolve));
+    };
+    for (const id of ['one', 'two', 'one']) {
+        selected = boardSong(id);
+        await sniffer.refresh();
+        assert.equal(sniffer.getSnapshot().leaderboard.pending, true);
+    }
+    assert.equal(reads, 2);
+    pending.get('one')([{ username: 'First' }]);
+    await new Promise(resolve => setImmediate(resolve));
+    pending.get('two')([{ username: 'Second' }]);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(sniffer.getSnapshot().leaderboard.scores[0].username, 'First');
+    selected = boardSong('two');
+    await sniffer.refresh();
+    assert.equal(sniffer.getSnapshot().leaderboard.scores[0].username, 'Second');
+    assert.equal(reads, 2);
+});
+
+test('five songs reuse scores, refresh stale rows in place, and expire Weekly at turnover', async t => {
+    const now = 1000000;
+    t.mock.timers.enable({ apis: ['Date'], now });
+    const Sniffer = loadSniffer({ getHost: async () => 'https://example.invalid' });
+    const sniffer = new Sniffer({}, {}, {}, { user_id: 1 });
+    let reads = 0;
+    const end = now + 65000;
+    sniffer.send = async (_url, body) => {
+        reads++;
+        return body.song_key === 'week' && Date.now() < end
+            ? { scores: [], weekly: true, validUntil: end }
+            : [{ username: 'Read ' + reads }];
+    };
+    for (let pass = 0; pass < 2; pass++) {
+        for (const id of ['one', 'two', 'three', 'four', 'week']) {
+            await sniffer.showLeaderboard(boardSong(id));
+        }
+    }
+    assert.equal(reads, 5);
+    t.mock.timers.tick(11000);
+    await sniffer.showLeaderboard(boardSong('one'));
+    assert.equal(reads, 5);
+    const weekly = sniffer.showLeaderboard(boardSong('week'));
+    assert.equal(sniffer.getSnapshot().leaderboard.weekly, true);
+    assert.equal(sniffer.getSnapshot().leaderboard.scores.length, 0);
+    await weekly;
+    assert.equal(reads, 6);
+    t.mock.timers.tick(50000);
+    const stale = sniffer.showLeaderboard(boardSong('one'));
+    assert.equal(sniffer.getSnapshot().leaderboard.scores[0].username, 'Read 1');
+    await stale;
+    assert.equal(sniffer.getSnapshot().leaderboard.scores[0].username, 'Read 7');
+    await sniffer.showLeaderboard(boardSong('week'));
+    t.mock.timers.tick(4000);
+    const rollover = sniffer.showLeaderboard(boardSong('week'));
+    assert.equal(sniffer.getSnapshot().leaderboard.pending, true);
+    await rollover;
+    assert.equal(sniffer.getSnapshot().leaderboard.weekly, false);
+    assert.equal(reads, 9);
+});
+
+test('metadata sync reuses a pending read, manual Snort replaces it even if the first reply arrives last', async () => {
+    const Sniffer = loadSniffer({ getHost: async () => 'https://example.invalid' });
+    const profile = { newProfileDataAvailable: async () => false, getProfileData: async () => null };
+    const sniffer = new Sniffer(profile, {}, {}, { user_id: 1 });
+    const song = boardSong('one');
+    let reads = 0;
+    let finish;
+    sniffer.send = async () => ++reads === 1 ? new Promise(resolve => { finish = resolve; }) : [{ username: 'New' }];
+    sniffer.syncWithServer = async () => ({ newVersion: false });
+    const first = sniffer.showLeaderboard(song);
+    await sniffer.checkSnort(song);
+    assert.equal(reads, 1);
+    sniffer.queueSnort();
+    await sniffer.checkSnort(song);
+    assert.equal(reads, 2);
+    finish([{ username: 'Old' }]);
+    await first;
+    assert.equal(sniffer.getSnapshot().leaderboard.scores[0].username, 'New');
+    await sniffer.showLeaderboard(boardSong('other'));
+    await sniffer.showLeaderboard(song);
+    assert.equal(sniffer.getSnapshot().leaderboard.scores[0].username, 'New');
+    assert.equal(reads, 3);
+});
+
+test('a brand new chart waits for registration and retries once after metadata sync', async () => {
+    const Sniffer = loadSniffer({ getHost: async () => 'https://example.invalid' });
+    const profile = { newProfileDataAvailable: async () => false, getProfileData: async () => null };
+    const sniffer = new Sniffer(profile, {}, {}, { user_id: 1 });
+    const song = boardSong('new');
+    let reads = 0;
+    sniffer.send = async () => ++reads === 1 ? { error: 'Song not found.' } : [];
+    sniffer.syncWithServer = async () => ({ newVersion: false });
+    await sniffer.showLeaderboard(song);
+    assert.equal(sniffer.getSnapshot().leaderboard.pending, true);
+    await sniffer.checkSnort(song);
+    assert.equal(sniffer.getSnapshot().leaderboard.scores.length, 0);
+    assert.equal(reads, 2);
 });
