@@ -39,15 +39,24 @@ The local source starts automatically when you sign in. It shares only the overl
 2. Choose **Copy URL**. In OBS, add or edit a **Browser** source, uncheck **Local file** and paste the address into **URL**. Use the preview dimensions as a starting point.
 3. Keep RS Leaderboards running and signed in. You can minimize it or use another tab. Changes appear automatically. Sample data stays in the preview. The source goes blank when there is no song or you sign out.
 
-Each account has its own URL that works only on this PC. If OBS opened before you signed in and the source stays blank during a song, refresh the Browser source in OBS. **Use Sniffer columns** copies your current column settings. Further edits affect only the overlay.
+If you used an earlier beta, replace the old address once. The new `file:///` URL opens a small local page that waits for the app and reconnects automatically. Keep **Local file** unchecked. Each account has its own URL. **Use Sniffer columns** copies your current column settings. Further edits affect only the overlay.
+
+### Custom CSS templates
+
+1. Select **New template**, name it and choose the canvas dimensions and row count.
+2. **Copy AI prompt** copies instructions and example HTML with fictional players. Add your style preferences and ask your AI tool for CSS, or write your own.
+3. Paste the stylesheet into **Custom CSS**. The preview updates as you type. Use system fonts and self-contained styles. External resources are blocked.
+4. Choose **Save & apply** to send the template to OBS. **Cancel** discards the draft. Edit the name to rename a template. You can also duplicate, export CSS or delete a saved template.
+
+Templates are stored per account on this PC. Custom CSS starts with plain HTML. Select **Built-in styles** to return to your previous appearance and layout. To reuse an exported stylesheet on another PC, create a template there with the same dimensions and paste the CSS.
 
 ### Streaming from a second PC
 
 Under **Config → Addons**, enable overlay sharing and set the host to your gaming PC’s local network IP address. Only use this option on a trusted network. Anyone who can reach the configured address can view the overlay.
 
-Choose **Open Addons Folder** and copy the `rock-buddy` folder to your streaming PC. In its `config.js`, set `addonsHost` and `addonsPort` to match the gaming PC’s settings. In OBS, add a **Browser** source, check **Local file** and select the copied `capture/capture.html`.
+For HTML and custom templates, use the gaming PC's address and port followed by `/overlay` as the OBS Browser source URL, for example `http://192.168.1.20:9001/overlay`. Open the app first when using this direct network address.
 
-Existing addon sources now show the customized overlay. Replace any OBS **Window Capture** of the app with the Browser source above.
+Existing `capture/capture.html` sources still receive the built-in style as an image. The app only generates images when a legacy viewer requests them.
 
 ## Contact
 

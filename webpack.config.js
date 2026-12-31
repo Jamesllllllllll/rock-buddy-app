@@ -4,7 +4,7 @@ module.exports = {
     target: 'web',
     // Keep development bundles compatible with pages that disallow eval in their CSP.
     devtool: 'source-map',
-    entry: { ui: './dist/ui/main.js' },
+    entry: { ui: './dist/ui/main.js', obs: './dist/obs/browser.js' },
     output: {
         path: path.resolve(__dirname, 'dist'),
         filename: '[name]/bundle.js',

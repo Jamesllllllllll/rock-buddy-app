@@ -323,7 +323,11 @@ function createWindow() {
     win.setMenuBarVisibility(false);
 
     // Serialize source changes so logging out while starting OBS cannot leave a listener running.
-    const obs = require('./obs-source').createObsSource(store);
+    const obs = require('./obs-source').createObsSource(store, app.getPath('userData'), demand => {
+        if (!win.isDestroyed()) {
+            win.webContents.send('obs-viewers', demand);
+        }
+    });
     let obsQueue = Promise.resolve();
     ipcMain.handle('obs-source', (event, id, action) => {
         if (event.sender !== win.webContents || !Number.isSafeInteger(id)) {
@@ -349,6 +353,11 @@ function createWindow() {
         });
         obsQueue = change.catch(() => {});
         return change;
+    });
+    ipcMain.on('obs-state', (event, id, patch) => {
+        if (event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame) {
+            obs.publish(id, patch);
+        }
     });
     ipcMain.on('obs-frame', (event, id, svg) => {
         if (event.sender === win.webContents) {

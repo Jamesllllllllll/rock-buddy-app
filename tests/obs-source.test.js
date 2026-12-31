@@ -1,12 +1,17 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
+const { mkdtemp, readFile, rm } = require('node:fs/promises');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
 const { createObsSource } = require('../src/obs-source');
 
 test('OBS URL stays stable across restarts and serves only its own account', async () => {
     // Use fresh connections so a restart never reuses a socket closed by sign-out.
     const request = (url, options) => fetch(url, { headers: { connection: 'close' }, ...options });
+    const directory = await mkdtemp(join(tmpdir(), 'OBS test '));
     const settings = {};
+    const audience = [];
     const source = createObsSource({
         set: (key, value) => {
             settings[key] = value;
@@ -18,16 +23,36 @@ test('OBS URL stays stable across restarts and serves only its own account', asy
             const [prefix, id, field] = key.split('.');
             return settings[prefix + '.' + id]?.[field];
         },
-    });
+    }, directory, value => audience.push(value));
     try {
-        const url = await source.start(7);
+        const loader = await source.start(7);
+        assert.match(loader, /^file:\/\/\/.*RS%20Leaderboards%20Overlay.html$/);
+        const document = await readFile(new URL(loader), 'utf8');
+        const url = document.match(/http:\/\/127\.0\.0\.1:\d+\/[a-f0-9-]+\/overlay/)[0];
         assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/[a-f0-9-]+\/overlay$/);
         const page = await request(url);
         assert.equal(page.status, 200);
         assert.match(page.headers.get('content-type'), /^text\/html/);
         assert.equal(page.headers.get('cache-control'), 'no-store');
         const html = await page.text();
-        assert.match(html, /image.src = 'frame\.svg\?'/);
+        assert.match(html, /src="overlay.js"/);
+        assert.match(page.headers.get('content-security-policy'), /default-src 'none'/);
+        assert.ok(!html.includes('<img'));
+
+        const stream = await fetch(new URL('events', url), { headers: { connection: 'close' } });
+        assert.equal(stream.headers.get('content-type'), 'text/event-stream');
+        const reader = stream.body.pipeThrough(new TextDecoderStream()).getReader();
+        assert.match((await reader.read()).value, /data: null/);
+        assert.deepEqual(audience.at(-1), { id: 7, html: true, images: false });
+        source.publish(8, { layout: {}, track: 'private' });
+        source.publish(7, { layout: {}, track: 'Song' });
+        assert.equal((await reader.read()).value, 'data: {"layout":{},"track":"Song"}\n\n');
+        source.publish(7, { progress: 0.8 });
+        assert.equal((await reader.read()).value, 'data: {"progress":0.8}\n\n');
+        source.publish(7, null);
+        assert.equal((await reader.read()).value, 'data: null\n\n');
+        await reader.cancel();
+
         const address = new URL('frame.svg', url).href;
         assert.equal((await request(url.replace(/\/[^/]+\/overlay$/, '/wrong/overlay'))).status, 404);
         assert.equal((await request(url, { method: 'POST' })).status, 404);
@@ -59,10 +84,11 @@ test('OBS URL stays stable across restarts and serves only its own account', asy
 
         source.stop();
         await assert.rejects(request(url), TypeError);
-        assert.equal(await source.start(7), url);
+        assert.equal(await source.start(7), loader);
         assert.equal(await (await request(url)).text(), html);
         assert.notEqual(await (await request(address)).text(), '<svg/>');
     } finally {
         source.stop();
+        await rm(directory, { recursive: true, force: true });
     }
 });

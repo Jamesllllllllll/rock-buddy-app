@@ -3,9 +3,14 @@ import { useEffect, useState, type ReactNode, createContext, useContext } from '
 import { useAuth } from '../ui/Session';
 import { useGameplay } from '../sniffer/Gameplay';
 import { tableFonts, useSnifferColumns, type TableFont } from '../ui/ScoreColumns';
-import { columns, defaults, displayData, frame, palettes, sample, type Settings } from './frame';
+import { columns, defaults, displayData, palettes, sample, type Settings } from './frame';
+import { usePublisher } from './publish';
+import { TemplateEditor, useTemplates } from './Templates';
+import { Preview } from './Preview';
+import { cssProblem, customSettings, layout, overlayState, type Theme } from './layout';
 
 type Options = {
+    library: ReturnType<typeof useTemplates>;
     settings: Settings;
     change: (patch: Partial<Settings>) => void;
     sourceUrl?: string;
@@ -58,7 +63,7 @@ function load(key: string): Settings {
 export function ObsProvider({ children }: { children: ReactNode }) {
     const id = useAuth().user_id;
     const key = 'obs-overlay-v1:' + id;
-    const { engine, paused } = useGameplay();
+    const library = useTemplates(id);
     const [settings, setSettings] = useState(() => load(key));
     const [attempt, setAttempt] = useState(0);
     const [sourceUrl, setSourceUrl] = useState<string>();
@@ -91,7 +96,7 @@ export function ObsProvider({ children }: { children: ReactNode }) {
             })
             .catch(() => {
                 if (active) {
-                    setError('Could not start the OBS source. Check whether the local port is in use.');
+                    setError('Could not start the OBS source. Check the local port and file permissions.');
                 }
             });
         return () => {
@@ -102,31 +107,10 @@ export function ObsProvider({ children }: { children: ReactNode }) {
         };
     }, [id, attempt]);
 
-    useEffect(() => {
-        if (!sourceUrl) {
-            return;
-        }
-        if (!engine || paused) {
-            window.api.obsFrame(id, '');
-            return;
-        }
-
-        // Live frames need a heartbeat. Send a blank only once while idle.
-        let idle = false;
-        const publish = () => {
-            const data = displayData(engine.getSnapshot(), id, settings.rows);
-            if (data || !idle) {
-                window.api.obsFrame(id, data ? frame(settings, data).svg : '');
-            }
-            idle = !data;
-        };
-        publish();
-        const timer = window.setInterval(publish, 250);
-        return () => window.clearInterval(timer);
-    }, [settings, id, sourceUrl, paused, engine]);
+    usePublisher(id, settings, library.selected);
 
     const retry = error ? () => setAttempt(value => value + 1) : undefined;
-    return <Context value={{ settings, change, sourceUrl, error: error || saveError, retry }}>{children}</Context>;
+    return <Context value={{ library, settings, change, sourceUrl, error: error || saveError, retry }}>{children}</Context>;
 }
 
 const colors = {
@@ -148,13 +132,11 @@ const parts = {
 
 export function ObsPage() {
     const id = useAuth().user_id;
-    const { settings: s, change, error, sourceUrl, retry } = useContext(Context)!;
+    const { library, settings: s, error, sourceUrl, retry } = useContext(Context)!;
     const { engine, paused } = useGameplay();
-    const existing = useSnifferColumns(id);
     const [live, setLive] = useState<ReturnType<typeof displayData>>(null);
     const [demo, setDemo] = useState(false);
     const [copy, setCopy] = useState('');
-    const [panel, setPanel] = useState('Appearance');
 
     // Sample data stays in the preview.
     useEffect(() => {
@@ -184,7 +166,19 @@ export function ObsPage() {
         }
     }
 
-    const preview = frame(s, demo || !live ? sample : live);
+    const [draft, edit] = useState<Theme>();
+    const theme = draft ?? library.selected;
+    const custom = theme && {
+        ...theme,
+        width: Math.min(4096, Math.max(100, theme.width || 656)),
+        height: Math.min(4096, Math.max(50, theme.height || 453)),
+        rows: Math.min(30, Math.max(1, theme.rows)),
+        css: cssProblem(theme.css) ? '' : theme.css,
+    };
+    const options = custom ? customSettings(custom) : s;
+    const data = demo || !live ? sample : live;
+    const preview = layout(options, data.mode, custom);
+    const state = overlayState({ ...data, rows: data.rows.slice(0, options.rows) }, preview);
     return (
         <main className="obs-page">
             <div className="obs-heading">
@@ -223,184 +217,189 @@ export function ObsPage() {
                             </label>
                         )}
                     </div>
-                    <div className="obs-preview">
-                        {preview.svg && (
-                            <img
-                                alt="OBS overlay preview"
-                                src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(preview.svg)}
-                            />
-                        )}
-                    </div>
+                    <Preview state={state} />
                 </section>
                 <section className="obs-options">
-                    <div className="feature-tabs">
-                        {['Appearance', 'Layout', 'Columns'].map(name => (
-                            <button key={name} aria-pressed={panel === name} onClick={() => setPanel(name)}>
+                    <TemplateEditor library={library} draft={draft} edit={edit} />
+                    {!theme && <BuiltInOptions />}
+                </section>
+            </div>
+        </main>
+    );
+}
+
+function BuiltInOptions() {
+    const { settings: s, change } = useContext(Context)!;
+    const existing = useSnifferColumns(useAuth().user_id);
+    const [panel, setPanel] = useState('Appearance');
+    return (
+        <>
+            <div className="feature-tabs">
+                {['Appearance', 'Layout', 'Columns'].map(name => (
+                    <button key={name} aria-pressed={panel === name} onClick={() => setPanel(name)}>
+                        {name}
+                    </button>
+                ))}
+            </div>
+            {panel === 'Appearance' && (
+                <>
+                    <div className="feature-bar">
+                        {Object.entries(palettes).map(([name, palette]) => (
+                            <button key={name} onClick={() => change(palette)}>
                                 {name}
                             </button>
                         ))}
                     </div>
-                    {panel === 'Appearance' && (
-                        <>
-                            <div className="feature-bar">
-                                {Object.entries(palettes).map(([name, palette]) => (
-                                    <button key={name} onClick={() => change(palette)}>
-                                        {name}
-                                    </button>
-                                ))}
-                            </div>
-                            {(Object.keys(colors) as (keyof typeof colors)[]).map(key => (
-                                <label key={key}>
-                                    {colors[key]}{' '}
-                                    <input
-                                        type="color"
-                                        value={s[key]}
-                                        onChange={e => change({ [key]: e.target.value })}
-                                    />
-                                </label>
+                    {(Object.keys(colors) as (keyof typeof colors)[]).map(key => (
+                        <label key={key}>
+                            {colors[key]}{' '}
+                            <input
+                                type="color"
+                                value={s[key]}
+                                onChange={e => change({ [key]: e.target.value })}
+                            />
+                        </label>
+                    ))}
+                    <label>
+                        Opacity {s.opacity}%{' '}
+                        <input
+                            type="range"
+                            min="0"
+                            max="100"
+                            value={s.opacity}
+                            onChange={e => change({ opacity: +e.target.value })}
+                        />
+                    </label>
+                    <label>
+                        Border {s.borderWidth}px{' '}
+                        <input
+                            type="range"
+                            min="0"
+                            max="4"
+                            value={s.borderWidth}
+                            onChange={e => change({ borderWidth: +e.target.value })}
+                        />
+                    </label>
+                </>
+            )}
+            {panel === 'Layout' && (
+                <>
+                    <label>
+                        Font{' '}
+                        <select
+                            value={s.font}
+                            onChange={e => change({ font: e.target.value as TableFont })}
+                        >
+                            {Object.entries(tableFonts).map(([key, value]) => (
+                                <option key={key} value={key}>
+                                    {value.label}
+                                </option>
                             ))}
-                            <label>
-                                Opacity {s.opacity}%{' '}
-                                <input
-                                    type="range"
-                                    min="0"
-                                    max="100"
-                                    value={s.opacity}
-                                    onChange={e => change({ opacity: +e.target.value })}
-                                />
-                            </label>
-                            <label>
-                                Border {s.borderWidth}px{' '}
-                                <input
-                                    type="range"
-                                    min="0"
-                                    max="4"
-                                    value={s.borderWidth}
-                                    onChange={e => change({ borderWidth: +e.target.value })}
-                                />
-                            </label>
-                        </>
-                    )}
-                    {panel === 'Layout' && (
-                        <>
-                            <label>
-                                Font{' '}
-                                <select
-                                    value={s.font}
-                                    onChange={e => change({ font: e.target.value as TableFont })}
-                                >
-                                    {Object.entries(tableFonts).map(([key, value]) => (
-                                        <option key={key} value={key}>
-                                            {value.label}
-                                        </option>
-                                    ))}
-                                </select>
-                            </label>
-                            <label>
-                                Text {s.size}px{' '}
-                                <input
-                                    type="range"
-                                    min="12"
-                                    max="40"
-                                    value={s.size}
-                                    onChange={e => change({ size: +e.target.value })}
-                                />
-                            </label>
-                            <label>
-                                Rows {s.rows}{' '}
-                                <input
-                                    type="range"
-                                    min="1"
-                                    max="30"
-                                    value={s.rows}
-                                    onChange={e => change({ rows: +e.target.value })}
-                                />
-                            </label>
-                            {(Object.keys(parts) as (keyof typeof parts)[]).map(key => (
-                                <label key={key}>
-                                    {parts[key]}
+                        </select>
+                    </label>
+                    <label>
+                        Text {s.size}px{' '}
+                        <input
+                            type="range"
+                            min="12"
+                            max="40"
+                            value={s.size}
+                            onChange={e => change({ size: +e.target.value })}
+                        />
+                    </label>
+                    <label>
+                        Rows {s.rows}{' '}
+                        <input
+                            type="range"
+                            min="1"
+                            max="30"
+                            value={s.rows}
+                            onChange={e => change({ rows: +e.target.value })}
+                        />
+                    </label>
+                    {(Object.keys(parts) as (keyof typeof parts)[]).map(key => (
+                        <label key={key}>
+                            {parts[key]}
+                            <input
+                                type="checkbox"
+                                checked={s[key]}
+                                onChange={e => change({ [key]: e.target.checked })}
+                            />
+                        </label>
+                    ))}
+                </>
+            )}
+            {panel === 'Columns' && (
+                <>
+                    <button
+                        onClick={() =>
+                            change({
+                                order: existing.order,
+                                hidden: existing.hidden,
+                                widths: existing.widths ?? defaults.widths,
+                                font: existing.font,
+                            })
+                        }
+                    >
+                        Use Sniffer columns
+                    </button>
+                    {s.order.map((key, index) => {
+                        const label = key.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase());
+                        function move(delta: number) {
+                            const next = [...s.order];
+                            next.splice(index, 1);
+                            next.splice(index + delta, 0, key);
+                            change({ order: next });
+                        }
+                        return (
+                            <div className="obs-column" key={key}>
+                                <label>
                                     <input
                                         type="checkbox"
-                                        checked={s[key]}
-                                        onChange={e => change({ [key]: e.target.checked })}
+                                        checked={!s.hidden.includes(key)}
+                                        onChange={e =>
+                                            change({
+                                                hidden: e.target.checked
+                                                    ? s.hidden.filter(c => c !== key)
+                                                    : [...s.hidden, key],
+                                            })
+                                        }
                                     />
+                                    {label}
                                 </label>
-                            ))}
-                        </>
-                    )}
-                    {panel === 'Columns' && (
-                        <>
-                            <button
-                                onClick={() =>
-                                    change({
-                                        order: existing.order,
-                                        hidden: existing.hidden,
-                                        widths: existing.widths ?? defaults.widths,
-                                        font: existing.font,
-                                    })
-                                }
-                            >
-                                Use Sniffer columns
-                            </button>
-                            {s.order.map((key, index) => {
-                                const label = key.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase());
-                                function move(delta: number) {
-                                    const next = [...s.order];
-                                    next.splice(index, 1);
-                                    next.splice(index + delta, 0, key);
-                                    change({ order: next });
-                                }
-                                return (
-                                    <div className="obs-column" key={key}>
-                                        <label>
-                                            <input
-                                                type="checkbox"
-                                                checked={!s.hidden.includes(key)}
-                                                onChange={e =>
-                                                    change({
-                                                        hidden: e.target.checked
-                                                            ? s.hidden.filter(c => c !== key)
-                                                            : [...s.hidden, key],
-                                                    })
-                                                }
-                                            />
-                                            {label}
-                                        </label>
-                                        <input
-                                            type="range"
-                                            min="48"
-                                            max="800"
-                                            value={s.widths[key]}
-                                            aria-label={label + ' width'}
-                                            onChange={e =>
-                                                change({ widths: { ...s.widths, [key]: +e.target.value } })
-                                            }
-                                        />
-                                        <span>{s.widths[key]}px</span>
-                                        <button
-                                            disabled={!index}
-                                            aria-label={'Move ' + label + ' left'}
-                                            onClick={() => move(-1)}
-                                        >
-                                            ←
-                                        </button>
-                                        <button
-                                            disabled={index === s.order.length - 1}
-                                            aria-label={'Move ' + label + ' right'}
-                                            onClick={() => move(1)}
-                                        >
-                                            →
-                                        </button>
-                                    </div>
-                                );
-                            })}
-                        </>
-                    )}
-                    <button onClick={() => change(defaults)}>
-                        Reset appearance and layout
-                    </button>
-                </section>
-            </div>
-        </main>
+                                <input
+                                    type="range"
+                                    min="48"
+                                    max="800"
+                                    value={s.widths[key]}
+                                    aria-label={label + ' width'}
+                                    onChange={e =>
+                                        change({ widths: { ...s.widths, [key]: +e.target.value } })
+                                    }
+                                />
+                                <span>{s.widths[key]}px</span>
+                                <button
+                                    disabled={!index}
+                                    aria-label={'Move ' + label + ' left'}
+                                    onClick={() => move(-1)}
+                                >
+                                    ←
+                                </button>
+                                <button
+                                    disabled={index === s.order.length - 1}
+                                    aria-label={'Move ' + label + ' right'}
+                                    onClick={() => move(1)}
+                                >
+                                    →
+                                </button>
+                            </div>
+                        );
+                    })}
+                </>
+            )}
+            <button onClick={() => change(defaults)}>
+                Reset appearance and layout
+            </button>
+        </>
     );
 }

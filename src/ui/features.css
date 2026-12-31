@@ -86,11 +86,81 @@
     display: grid;
     place-items: center;
 }
-.obs-preview img {
+.obs-preview iframe {
     display: block;
     width: 100%;
     max-height: 65vh;
-    object-fit: contain;
+    border: 0;
+    pointer-events: none;
+}
+.template-picker,
+.theme-actions,
+.canvas-fields {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.template-picker {
+    margin-block: 12px;
+}
+.template-picker select {
+    min-width: 0;
+    flex: 1;
+    margin: 0;
+}
+.theme-editor {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+    padding: 14px 0;
+    border-top: 1px solid var(--line);
+}
+.theme-editor label {
+    display: grid;
+    font-size: 14px;
+    font-weight: 600;
+    gap: 5px;
+    min-width: 0;
+}
+.canvas-fields label {
+    flex: 1;
+}
+.theme-editor input, .theme-editor textarea {
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+}
+.theme-editor textarea {
+    height: clamp(180px, 30vh, 440px);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    font: 14px/1.55 Consolas, monospace;
+    padding: 10px;
+    resize: vertical;
+    background: color-mix(in srgb, currentColor 5%, transparent);
+    color: inherit;
+    tab-size: 4;
+}
+.theme-actions {
+    flex-wrap: wrap;
+}
+.theme-actions .copy-prompt, .theme-actions .delete-template {
+    margin-left: auto;
+}
+.theme-actions .copy-prompt {
+    display: grid;
+    place-items: center;
+}
+.copy-prompt span {
+    grid-area: 1/1;
+}
+.copy-prompt [aria-hidden] {
+    visibility: hidden;
+}
+.obs-options .theme-actions .save-template {
+    background: var(--selected);
+    border-color: var(--header-text);
+    font-weight: 600;
 }
 .obs-options > label,
 .obs-column {
@@ -211,7 +281,7 @@
     .obs-grid > section:first-child {
         position: static;
     }
-    .obs-preview img {
+    .obs-preview iframe {
         max-height: 42vh;
     }
 }

@@ -93,6 +93,10 @@ export const API = {
 
     obsSource: (id: number, action: 'start' | 'stop' | 'copy' | 'refresh-addons'): Promise<string | null> =>
         ipcRenderer.invoke('obs-source', id, action),
+    onObsViewers: (callback: (value: { id: number; html: boolean; images: boolean }) => void) =>
+        subscribe('obs-viewers', callback),
+    obsState: (id: number, patch: Partial<import('./obs/layout').OverlayState> | null | undefined) =>
+        ipcRenderer.send('obs-state', id, patch),
     obsFrame: (id: number, svg: string) => ipcRenderer.send('obs-frame', id, svg),
 
     // Open the optional streaming PC client files.

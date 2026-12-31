@@ -72,6 +72,32 @@ export const defaults = {
 };
 export type Settings = typeof defaults;
 
+type Scores = NonNullable<SnifferState['leaderboard']['scores']>;
+type Rows = typeof sample.rows;
+const noRows: Rows = [];
+const formatted = new WeakMap<Scores, { userId: number; limit: number; mode: string; rows: Rows }>();
+
+// The reader replaces the scores array when rankings change. Reuse the same cells between notes.
+function formatRows(scores: Scores, userId: number, limit: number, mode: string) {
+    const cached = formatted.get(scores);
+    if (cached && cached.userId === userId && cached.limit === limit && cached.mode === mode) {
+        return cached.rows;
+    }
+    const rows = rankedScores(scores.slice(0, limit), mode).map(score => ({
+        mine: score.user_id === userId,
+        verified: !!score.verified,
+        rank: String(score.rank),
+        username: score.username,
+        lastPlayed: score.last_played ?? '—',
+        playCount: String(score.play_count ?? '—'),
+        mastery: (score.verified ? '✓ ' : '') + (score.mastery * 100).toFixed(2) + '%',
+        score: Number(score.score).toLocaleString('en-US'),
+        streak: String(score.streak),
+    }));
+    formatted.set(scores, { userId, limit, mode, rows });
+    return rows;
+}
+
 // Only display values from the public Sniffer view. Never pass the engine or auth object to OBS.
 export function displayData(state: SnifferState, userId: number, limit = 30) {
     if (!state.song || state.error) {
@@ -85,39 +111,29 @@ export function displayData(state: SnifferState, userId: number, limit = 30) {
             selection.chartHash === song.psarcFileHash &&
             selection.path === path &&
             (mode !== 'sa' || selection.difficulty === difficulty));
-    const scores = same && leaderboard.mode === mode ? (leaderboard.scores ?? []) : [];
+    const scores = same && leaderboard.mode === mode ? leaderboard.scores : null;
     const notes = live?.noteData;
-    const metrics = notes
-        ? [
-              Number(notes.Accuracy).toFixed(2) + '%',
-              notes.TotalNotesHit + '/' + notes.TotalNotes + ' notes',
-              'Streak ' + notes.CurrentHitStreak + '/' + notes.HighestHitStreak,
-          ]
-        : [];
-    if (live?.active) {
-        metrics.push(durationString(live.songTimer) + ' / ' + durationString(live.songLength));
-    }
+    const accuracy = notes ? Number(notes.Accuracy).toFixed(2) + '%' : '';
+    const hits = notes ? notes.TotalNotesHit + '/' + notes.TotalNotes + ' notes' : '';
+    const streak = notes ? 'Streak ' + notes.CurrentHitStreak + '/' + notes.HighestHitStreak : '';
+    const time = live?.active ? durationString(live.songTimer) + ' / ' + durationString(live.songLength) : '';
+    const modeLabel = mode === 'las' ? 'Learn a Song' : 'Score Attack ' + difficulty;
     return {
+        track: { artist: song.artistName, title: song.songName, path, mode: modeLabel },
+        metrics: { accuracy, hits, streak, time },
         song: song.artistName + ' – ' + song.songName,
         mode,
-        path: path.toUpperCase() + '  ·  ' + (mode === 'las' ? 'Learn a Song' : 'Score Attack ' + difficulty),
-        stats: metrics.join('    ·    '),
+        path: path.toUpperCase() + '  ·  ' + modeLabel,
+        stats: [accuracy, hits, streak, time].filter(Boolean).join('    ·    '),
         progress:
             live?.active && live.songLength ? Math.min(1, Math.max(0, live.songTimer / live.songLength)) : 0,
-        rows: rankedScores(scores.slice(0, limit), mode).map(score => ({
-            mine: score.user_id === userId,
-            rank: String(score.rank),
-            username: score.username,
-            lastPlayed: score.last_played ?? '—',
-            playCount: String(score.play_count ?? '—'),
-            mastery: (score.verified ? '✓ ' : '') + (score.mastery * 100).toFixed(2) + '%',
-            score: Number(score.score).toLocaleString('en-US'),
-            streak: String(score.streak),
-        })),
+        rows: scores ? formatRows(scores, userId, limit, mode) : noRows,
     };
 }
 
 export const sample = {
+    track: { artist: 'Neon Coast', title: 'Night Drive', path: 'Lead', mode: 'Learn a Song' },
+    metrics: { accuracy: '96.50%', hits: '193/200 notes', streak: 'Streak 42/88', time: '1:46 / 3:42' },
     song: 'Neon Coast – Night Drive',
     path: 'LEAD  ·  Learn a Song',
     mode: 'las',
@@ -136,6 +152,7 @@ export const sample = {
         rank: String(i + 1),
         username,
         mine: i === 1,
+        verified: true,
         mastery: '✓ ' + (99.85 - i * 1.5).toFixed(2) + '%',
         streak: String(316 - i * 19),
         playCount: String(24 - i),
@@ -153,7 +170,7 @@ function escape(value: string) {
         .replaceAll('"', '&quot;');
 }
 
-// Share a single transparent SVG across the preview and OBS. Clip long cells independently.
+// Only older file and capture.html clients request a compatibility image.
 export function frame(settings: Settings, data: typeof sample) {
     const s = settings;
     const fields = scoreColumns(data.mode, s.order).filter(c => !s.hidden.includes(c.id));

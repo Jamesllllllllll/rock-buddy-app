@@ -34,8 +34,10 @@ function mockApi() {
     const calls: string[] = [];
     const stats = { overall: 1, lead: 1, rhythm: 0, bass: 0 };
     window.api = {
-        obsSource: async () => 'http://127.0.0.1:12345/fixture/overlay',
+        obsSource: async () => 'file:///C:/Fixture/RS%20Leaderboards%20Overlay.html',
         obsFrame: () => {},
+        obsState: () => {},
+        onObsViewers: () => () => {},
         getBetaNotice: async () => null,
         getUpdateState: async () => ({ status: 'disabled', message: '' }),
         onUpdateState: () => () => {},
@@ -612,9 +614,15 @@ test('OBS edits stay local, can be copied and never broadcast the sample', async
     mockApi();
     const commands: string[] = [];
     const frames: string[] = [];
+    const states: unknown[] = [];
+    window.api.obsState = (_id, state) => states.push(state);
+    window.api.onObsViewers = fn => {
+        fn({ id: 1, html: true, images: true });
+        return () => {};
+    };
     window.api.obsSource = async (_id, action) => {
         commands.push(action);
-        return 'http://127.0.0.1:12345/fixture/overlay';
+        return 'file:///C:/Fixture/RS%20Leaderboards%20Overlay.html';
     };
     window.api.obsFrame = (_id, frame) => { frames.push(frame); };
     localStorage.setItem('obs-overlay-v1:1', JSON.stringify({ ...obsDefaults, enabled: false, shadow: true, size: 24 }));
@@ -623,7 +631,7 @@ test('OBS edits stay local, can be copied and never broadcast the sample', async
     fireEvent.click(await screen.findByText('OBS Overlay'));
     fireEvent.click(await screen.findByText('Transparent'));
     assert.ok(screen.queryByLabelText('Enable local source') === null);
-    const sourceUrl = await screen.findByDisplayValue('http://127.0.0.1:12345/fixture/overlay') as HTMLInputElement;
+    const sourceUrl = await screen.findByDisplayValue('file:///C:/Fixture/RS%20Leaderboards%20Overlay.html') as HTMLInputElement;
     assert.ok(sourceUrl.readOnly);
     const copy = screen.getByRole('button', { name: 'Copy URL' });
     assert.ok(sourceUrl.nextElementSibling === copy);
@@ -633,8 +641,14 @@ test('OBS edits stay local, can be copied and never broadcast the sample', async
     assert.ok(frames.length > 0 && frames.every(frame => frame === ''));
     fireEvent.click(screen.getByText('Layout'));
     assert.ok(screen.queryByLabelText('Text shadow') === null);
-    const preview = screen.getByAltText('OBS overlay preview') as HTMLImageElement;
-    assert.ok(!decodeURIComponent(preview.src).includes('text-shadow'));
+    const preview = screen.getByTitle('OBS overlay preview') as HTMLIFrameElement;
+    assert.equal(preview.getAttribute('sandbox'), 'allow-same-origin');
+    assert.ok(preview.srcdoc.includes("default-src 'none'"));
+    assert.ok(states.length > 0 && states.every(value => value === null));
+    fireEvent.click(screen.getByText('New template'));
+    fireEvent.change(screen.getByLabelText('Custom CSS'), { target: { value: '@import "https://example.com";' } });
+    assert.ok((screen.getByText('Save & apply') as HTMLButtonElement).disabled);
+    fireEvent.click(screen.getByText('Cancel'));
     fireEvent.click(screen.getByText('Columns'));
     fireEvent.click(screen.getByLabelText('Move Username left'));
     assert.ok(!commands.includes('stop'));
