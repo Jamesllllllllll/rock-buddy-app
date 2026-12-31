@@ -406,6 +406,22 @@
     font-size: 12px;
     border-radius: 5px;
 }
+.weekly-confirmation {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin: 10px 0;
+    padding: 12px 16px;
+    background: color-mix(in srgb, currentColor 6%, transparent);
+    border-radius: 8px;
+    text-align: left;
+}
+.weekly-confirmation > div { flex: 1 1 340px; overflow-wrap: anywhere; }
+.weekly-confirmation p { margin: 4px 0 0; font-size: 13px; }
+.weekly-confirmation [role="status"] { font-weight: 600; }
+.chart-status small { display: block; color: var(--quiet); font-size: 11px; }
+.weekly-page .chart-verify { font-size: 12px; padding: 6px 10px; justify-self: start; }
 .chart-status {
     display: flex;
     gap: 7px;
@@ -580,5 +596,5 @@
     }
     .vote-toggle { grid-row: 1 / 5; }
     .chart-tools { grid-row: 1 / 4; flex-direction: column; align-self: start; }
-    .chart-paths, .chart-status { grid-column: -3 / -1; }
+    .chart-paths, .chart-status, .chart-verify { grid-column: -3 / -1; }
 }

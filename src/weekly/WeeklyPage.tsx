@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useGameplay } from '../sniffer/Gameplay';
 import { useQueryClient } from '@tanstack/react-query';
 import { post } from '../common/functions';
 import { request } from '../ui/api';
@@ -130,7 +132,10 @@ export function WeeklyPage() {
     const auth = useAuth();
     const client = useQueryClient();
     const action = useAction();
-    const [tab, setTab] = useState('This week');
+    const { setWeekly } = useGameplay();
+    const navigate = useNavigate();
+    const { state: arrival } = useLocation();
+    const [tab, setTab] = useState(arrival?.nominations ? 'Nominations' : 'This week');
     const [week, setWeek] = useState<number>();
     const [winningWeek, setWinningWeek] = useState<number>();
     const [path, setPath] = useState('Lead');
@@ -139,7 +144,7 @@ export function WeeklyPage() {
     const [url, setUrl] = useState('');
     const [review, setReview] = useState<Preview>();
     const preview = review?.chart;
-    const [notice, setNotice] = useState('');
+    const [notice, setNotice] = useState<string>(arrival?.notice ?? '');
     const [tick, setTick] = useState(Date.now);
     const [errorSource, setErrorSource] = useState<'invalid' | 'lookup' | 'action'>();
     const archive = tab === 'Results';
@@ -189,12 +194,12 @@ export function WeeklyPage() {
     function submit(fields: Record<string, unknown>, message: string) {
         setNotice('');
         setWinningWeek(undefined);
-        const lookup = fields.action === 'resolve' || fields.action === 'nominate';
+        const lookup = fields.action === 'resolve';
         setErrorSource(lookup ? 'lookup' : 'action');
         void action.run(async () => {
             const payload = { auth_data: auth, ...fields };
             if (lookup) {
-                // Keep the round identifier on rejections, including a stale confirmation.
+                // Keep the round identifier when this song has already won.
                 setReview(undefined);
                 const host = await window.api.getHost();
                 const result = await post(host + '/api/' + endpoint + '.php', payload);
@@ -205,22 +210,17 @@ export function WeeklyPage() {
                     }
                     throw new Error(result.error);
                 }
-                if (fields.action === 'resolve') {
-                    if (!result.chart || result.chart.unavailable) {
-                        throw new Error('No available PC chart found at this link.');
-                    }
-                    if (result.chart.missing.length) {
-                        throw new Error('Missing ' + result.chart.missing.join(', ') +
-                            '. Nominations require Lead, Rhythm and Bass.');
-                    }
-                    setReview(result);
-                    return;
+                if (!result.chart || result.chart.unavailable) {
+                    throw new Error('No available PC chart found at this link.');
                 }
-                setUrl('');
-                setOffset(0);
-            } else {
-                await request(endpoint, payload);
+                if (result.chart.missing.length) {
+                    throw new Error('Missing ' + result.chart.missing.join(', ') +
+                        '. Nominations require Lead, Rhythm and Bass.');
+                }
+                setReview(result);
+                return;
             }
+            await request(endpoint, payload);
             setNotice(message);
             await client.invalidateQueries({
                 queryKey: ['resource'],
@@ -557,9 +557,8 @@ export function WeeklyPage() {
                                 <ChartDetails chart={preview} now={data.now} />
                             </div>
                             <div className="preview-actions">
-                                {!preview.ready && (
-                                    <span>This chart can enter the draw once it’s matched in RS Leaderboards.</span>
-                                )}
+                                <span>Select the current Ignition download in Rocksmith, then confirm in Sniffer.
+                                    You may have an older copy installed.</span>
                                 {year && year < 2025 && (
                                     <p>
                                         This chart may predate the{' '}
@@ -579,9 +578,12 @@ export function WeeklyPage() {
                                 <button
                                     className="btn-primary"
                                     disabled={locked}
-                                    onClick={() => submit({ action: 'nominate', url, preview: review.preview }, 'Song nominated.')}
+                                    onClick={() => {
+                                        setWeekly({ action: 'nominate', url, chart: preview, preview: review.preview });
+                                        navigate('/sniffer');
+                                    }}
                                 >
-                                    Confirm nomination
+                                    Continue in Sniffer
                                 </button>
                             </div>
                         </section>
@@ -591,6 +593,10 @@ export function WeeklyPage() {
                         charts={visible}
                         locked={locked}
                         now={data.now}
+                        onVerify={chart => {
+                            setWeekly({ action: 'confirm_version', chart });
+                            navigate('/sniffer');
+                        }}
                         onReport={(chart, issue) => submit({ action: 'report', id: chart.id, issue }, 'Report sent.')}
                         onVote={chart => submit({ action: 'upvote', id: chart.id, enabled: !chart.mine }, '')}
                     />
@@ -609,13 +615,15 @@ function WeeklyRules() {
                     <h2>Nominate a song</h2>
                     <p>
                         Nominate up to <strong>two songs per week</strong>. PC charts must include
-                        standard Lead, Rhythm and Bass. Duplicates and past winners are ineligible.
+                        standard Lead, Rhythm and Bass. Paste the Ignition link, select the current download
+                        in Rocksmith and confirm in Sniffer. Another player must verify the same version
+                        before the draw. Duplicates and past winners are ineligible.
                     </p>
                 </li>
                 <li>
                     <h2>Vote for next week’s song</h2>
                     <p>
-                        Upvote as many other players’ nominations as you like. We draw up to three matched
+                        Upvote as many other players’ nominations as you like. We draw up to three verified
                         songs, each with one chance plus one per upvote.
                         You can change your vote until voting closes. A random draw breaks ties.
                         Runners-up keep their upvotes and skip the next ballot.

@@ -351,6 +351,8 @@ test('OBS waits for a complete board and freezes the entire previous song while 
         selection: { ...leadSelection, songId: 'next' } };
     const weekly = displayData(next, me, 8, ready)!;
     assert.equal(weekly.track.title, 'Next song');
+    const older = { ...next, song: { ...next.song!, psarcFileHash: 'old' } };
+    assert.equal(displayData(older, me, 8, weekly) === null, true);
     assert.equal(weekly.rows.length, 0);
     const design = layout(defaults, 'las');
     const view = render(<OverlayMarkup state={overlayState(weekly, design)} />);

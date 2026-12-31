@@ -5,7 +5,7 @@ import { useDesktopState } from './useDesktopState';
 
 // These notes describe the code bundled with this installer, including beta builds.
 const currentChanges = [
-    'Nominate two songs a week, upvote other players’ picks and vote for the next Weekly Challenge.',
+    'Nominate up to two songs a week in Sniffer. Another player must confirm the same version before the draw.',
     'Play the winning chart on standard Lead, Rhythm or Bass. New verified runs compete on a separate weekly leaderboard.',
     'Add one OBS Browser Source and customize it with editable presets, a dark default theme or your own CSS.',
     'Sniffer starts loading scores immediately. OBS keeps the previous leaderboard visible until the next one is ready.',

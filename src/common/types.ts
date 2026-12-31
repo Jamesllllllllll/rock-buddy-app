@@ -23,6 +23,13 @@ export interface Score {
 export interface SongInfo {
     songID: string;
     psarcFileHash: string;
+    arrangements?: {
+        arrangementID: string;
+        noteDataHash: string;
+        type: string;
+        isAlternateArrangement: boolean;
+        isBonusArrangement: boolean;
+    }[];
     albumArt: string;
     artistName: string;
     songName: string;

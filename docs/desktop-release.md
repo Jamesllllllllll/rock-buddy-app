@@ -440,6 +440,17 @@ the cached result. Older entries can display while updating for up to five
 minutes from the original read (30 seconds for Weekly), capped at rollover.
 Manual Snort, profile changes and verified submissions refresh affected scores.
 
+For Weekly acceptance, use the updated site and two different accounts.
+Install only the current PC download, since different copies may share a
+song key. Paste the Ignition link or ID in Weekly, then continue in Sniffer.
+Try an older version and an unrelated menu before confirming the intended
+selection. A new nomination should be visible immediately and stay out of
+the draw until another player uses Verify version with the same download.
+Check that verification works after spending both nomination slots. A manual
+Snort refreshes an expired selection. Once that song wins, verify that only
+the approved version shows Weekly Challenge on the standard paths in
+Sniffer and OBS, even when switching between identically titled files.
+
 Run `npm run preview:scores` to open a local development server at
 `http://127.0.0.1:8798/`. The browser runs the built renderer with simulated
 song selection and the public website's first page of scores for five songs.

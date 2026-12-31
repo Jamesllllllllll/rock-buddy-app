@@ -19,6 +19,9 @@ const verificationTones: Record<VerificationState, GameOverlayTone> = {
 
 // RockSniffer can keep the last song when the game moves to an unrelated menu.
 const songBrowserStage = /^(?:learnasong|las|scoreattack|sa)_?(?:songs|songlist|songselect(?:ion)?|songoptions)$/;
+export function isSongBrowser(stage: string) {
+    return stage === 'las_options' || songBrowserStage.test(stage);
+}
 const songPlayStage = /^(?:learnasong|las|scoreattack|sa|nonstopplay|nsp)_?(?:game|pause|riffrepeater)$/;
 const songPauseSubmenus = new Set([
     'riffrepeater', 'riffrepeater_advancedsettings', 'riffrepeater_pause',
@@ -46,7 +49,7 @@ export function gameOverlayLine(state: SnifferState, userId: number): GameOverla
 
     // In the song list, summarise the leaderboard that the Sniffer already downloaded.
     // Learn & Play reports the selected song's Learn a Song options page as las_options.
-    if (gameStage !== 'las_options' && !songBrowserStage.test(gameStage)) return null;
+    if (!isSongBrowser(gameStage)) return null;
     return { text: leaderboardSummary(state, userId) + suffix, tone: 'info', placement: 'browse' };
 }
 

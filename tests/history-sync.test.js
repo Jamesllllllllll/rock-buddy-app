@@ -20,7 +20,7 @@ test('no selected local save still syncs the catalog and records a new verified 
         vm.runInNewContext(source, { exports, window,
             require: () => ({ BoardCache, logMessage() {},
                 getAvailablePaths: paths,
-                post: async (url, body) => { sent.push({ url, body }); return { success: true }; } }),
+                post: async (url, body) => { sent.push({ url, body }); return { success: true, weekly_receipt: { at: 1, signature: 'signed' } }; } }),
         });
         return exports;
     };
@@ -43,6 +43,9 @@ test('no selected local save still syncs the catalog and records a new verified 
     await sniffer.snort(data);
     const sync = sent.find(r => r.url.endsWith('/sniffer_sync.php')).body;
     assert.equal(sync.lurk_mode, true);
+    assert.equal(sync.weekly_selection, true);
+    assert.equal(sniffer.weeklyReceipt(data.songDetails).signature, 'signed');
+    assert.equal(sniffer.weeklyReceipt({ ...data.songDetails, psarcFileHash: 'other' }), undefined);
     assert.deepEqual({ ...sync.song_data.arrangements.rhythm }, {
         hash: 'rhythm', name: 'Alternate Rhythm', note_data_hash: 'seven-string',
     });

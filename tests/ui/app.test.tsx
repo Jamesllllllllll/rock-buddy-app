@@ -105,6 +105,8 @@ function mockSniffer(initial: Partial<SnifferState>) {
     // Send successive reader snapshots through the same subscription as the desktop.
     Sniffer.create = async () => ({
         getSnapshot: () => state,
+        weeklyReceipt: () => ({ at: Date.now(), signature: 'player-sync' }),
+        readWeeklySong: async () => ({ song: state.song, stage: state.gameStage }),
         subscribe(listener: () => void) {
             listeners.add(listener);
             return () => listeners.delete(listener);
@@ -928,8 +930,23 @@ test('OBS keeps the manual design and custom presets from the multi-overlay prev
     migrated.unmount();
 });
 
-test('Weekly starts empty and the first draw leaves the nomination limit in place until Monday', async () => {
-    mockApi();
+function selectedSong(artistName: string, songName: string, version = '1.0') {
+    return {
+        gameStage: 'las_options',
+        song: {
+            songID: 'selected', psarcFileHash: 'selected-file', artistName, songName, albumName: 'Album',
+            albumYear: 2026, songLength: 180, albumArt: '', toolkit: { author: 'Charter', version },
+            arrangements: ['Lead', 'Rhythm', 'Bass'].map(type => ({
+                type, arrangementID: type + '-id', noteDataHash: type + '-notes',
+                isAlternateArrangement: false, isBonusArrangement: false,
+            })),
+        },
+    };
+}
+
+test('Weekly starts empty and the first draw leaves the nomination limit in place until Monday', async t => {
+    const reader = mockSniffer(selectedSong('Band', 'Track'));
+    t.after(reader.restore);
     const backend = window.api.requestBackend;
     const draw = Date.parse('2027-01-01T05:00:00Z');
     const first = Date.parse('2027-01-04T05:00:00Z');
@@ -961,6 +978,7 @@ test('Weekly starts empty and the first draw leaves the nomination limit in plac
         const link = screen.getByLabelText('Ignition link or ID');
         fireEvent.change(link, { target: { value: String(id) } });
         fireEvent.click(screen.getByText('Check chart'));
+        fireEvent.click(await screen.findByText('Continue in Sniffer'));
         fireEvent.click(await screen.findByText('Confirm nomination'));
         await screen.findByText('Track ' + (id - 10));
     }
@@ -1016,11 +1034,12 @@ test('Weekly refreshes at the first draw and again on Monday for the winner, bal
     assert.ok(screen.getByLabelText('Ignition link or ID'));
 });
 
-test('Weekly preview lets an older chart through and votes for the intended round', async () => {
-    mockApi();
+test('Weekly preview lets an older chart through and votes for the intended round', async t => {
+    const reader = mockSniffer(selectedSong('Artist', 'Other'));
+    t.after(reader.restore);
     const backend = window.api.requestBackend;
     const sent: any[] = [];
-    const chart = { id: 72, artist: 'Artist', title: 'Title', updated: 2022, missing: [], ready: true, support: 4 };
+    const chart = { id: 72, artist: 'Artist', title: 'Title', version: 'v1', updated: 2022, missing: [], ready: true, support: 4 };
     const next = Date.now() + 100000;
     window.api.requestBackend = async (url, payload) => {
         if (!url.endsWith('weekly.php')) {
@@ -1030,6 +1049,7 @@ test('Weekly preview lets an older chart through and votes for the intended roun
         if (payload.action === 'resolve') {
             return { chart, preview: "confirmed-72" };
         }
+        if (payload.action === 'nominate') return { success: true };
         const choice = sent.find(p => p.action === 'vote')?.id;
         return { now: Date.now(), next, first: next, opens: 0, ballot: [chart], choice, nominations: [chart],
             nominationsRemaining: sent.some(p => p.action === 'nominate') ? 0 : 1, nominationsReset: next, board: null };
@@ -1056,11 +1076,11 @@ test('Weekly preview lets an older chart through and votes for the intended roun
     assert.ok(screen.queryByRole('alert') === null);
     assert.equal(input.getAttribute('aria-invalid'), 'false');
     fireEvent.click(screen.getByText('Check chart'));
-    await screen.findByText('Confirm nomination');
+    await screen.findByText('Continue in Sniffer');
     assert.equal(input.value, 'https://ignition4.customsforge.com/cdlc/72');
     fireEvent.click(screen.getByText('Cancel'));
     paste('  72  ');
-    await screen.findByText('Confirm nomination');
+    await screen.findByText('Continue in Sniffer');
     assert.equal(input.value, 'https://ignition4.customsforge.com/cdlc/72');
     fireEvent.click(screen.getByText('Cancel'));
     paste('  https://ignition4.customsforge.com/cdlc/72/?share=abc#top  ');
@@ -1071,8 +1091,21 @@ test('Weekly preview lets an older chart through and votes for the intended roun
     fireEvent.change(input, { target: { value: '72' } });
     assert.equal(screen.queryByText('Confirm nomination') === null, true);
     fireEvent.click(screen.getByText('Check chart'));
+    fireEvent.click(await screen.findByText('Continue in Sniffer'));
+    await screen.findByText(/Select this song in Rocksmith/);
+    assert.equal(screen.queryByText('Confirm nomination') === null, true);
+    reader.update(selectedSong('Artist', 'Title', '0.9'));
+    await screen.findByText(/This version doesn’t match/);
+    reader.update({ ...selectedSong('Artist', 'Title'), gameStage: 'mainmenu' });
+    assert.equal(screen.queryByText('Confirm nomination') === null, true);
+    reader.update(selectedSong('Artist', 'Title'));
+    assert.equal(sent.some(p => p.action === 'nominate'), false);
     fireEvent.click(await screen.findByText('Confirm nomination'));
     await screen.findByText('Song nominated.');
+    const nomination = sent.find(p => p.action === 'nominate');
+    assert.equal(nomination.selection.psarc_hash, 'selected-file');
+    assert.equal(nomination.selection.arrangements.length, 3);
+    assert.equal(nomination.receipt.signature, 'player-sync');
     await screen.findByText(/Both nominations used.* ET/);
     assert.ok(screen.queryByLabelText('Ignition link or ID') === null);
     assert.ok(screen.getByRole('button', { name: 'Upvote for Title by Artist, 4 votes' }).getAttribute('aria-disabled') === 'false');
@@ -1085,6 +1118,40 @@ test('Weekly preview lets an older chart through and votes for the intended roun
     assert.ok(screen.queryByText('Vote saved.') === null);
     assert.ok(sent.some(p => p.action === 'nominate' && p.url.endsWith('/72') && p.preview === 'confirmed-72'));
     assert.ok(sent.some(p => p.action === 'vote' && p.id === 72 && p.start === next));
+});
+
+test('Another player confirms in Sniffer after using both nominations', async t => {
+    const reader = mockSniffer(selectedSong('Band', 'Track'));
+    t.after(reader.restore);
+    const backend = window.api.requestBackend;
+    const next = Date.now() + 100000;
+    let verified = false;
+    const sent: any[] = [];
+    window.api.requestBackend = async (url, payload) => {
+        if (!url.endsWith('weekly.php')) return backend(url, payload);
+        if (payload.action === 'confirm_version') {
+            sent.push(payload);
+            verified = true;
+            return { success: true };
+        }
+        const chart = { id: 42, artist: 'Band', title: 'Track', version: '1', author: 'Uploader',
+            missing: [], ready: verified, communityVerified: verified, support: 4 };
+        return { now: Date.now(), next, first: next + 100000, opens: 0, ballot: [], board: null,
+            nominationsRemaining: 0, nominations: [chart] };
+    };
+    render(<MemoryRouter initialEntries={['/weekly']}><App /></MemoryRouter>);
+    fireEvent.click(await screen.findByText('Verify version'));
+    await screen.findByText(/Ignition lists Uploader/);
+    fireEvent.click(await screen.findByText('Cancel'));
+    assert.equal(sent.length, 0);
+    fireEvent.click(await screen.findByText('Verify version'));
+    fireEvent.click(await screen.findByText('Confirm version'));
+    await screen.findByText('Community verified');
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].id, 42);
+    assert.equal(sent[0].selection.psarc_hash, 'selected-file');
+    assert.equal(screen.queryByText('Verify version') === null, true);
+    assert.equal(/psarc|hash/i.test(document.body.textContent ?? ''), false);
 });
 
 test('A nomination keeps its vote button when gaining and losing a place', async () => {
@@ -1116,7 +1183,8 @@ test('A nomination keeps its vote button when gaining and losing a place', async
     assert.ok(screen.queryByRole('button', { name: /Upvote for First/ }) === null);
     assert.equal(screen.getByText('Yours').parentElement?.textContent, 'Yours4');
     assert.ok(screen.queryByText('Incomplete') === null);
-    assert.ok(screen.getByText('Awaiting match').isConnected);
+    assert.ok(screen.getByText('Verify version').isConnected);
+    assert.ok(screen.getByText('Awaiting verification').isConnected);
 
     fireEvent.click(button);
     await waitFor(() => assert.equal(button.getAttribute('aria-pressed'), 'true'));

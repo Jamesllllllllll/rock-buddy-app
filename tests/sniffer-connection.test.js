@@ -690,3 +690,22 @@ test('a brand new chart waits for registration and retries once after metadata s
     assert.equal(sniffer.getSnapshot().leaderboard.scores.length, 0);
     assert.equal(reads, 2);
 });
+
+test('weekly confirmation re-reads the game and rejects a switched or stale file', async () => {
+    const Sniffer = loadSniffer();
+    const sniffer = new Sniffer({}, {}, { enabled: () => false, disable() {} }, { user_id: 1 });
+    const song = { songID: 'one', psarcFileHash: 'first' };
+    sniffer.updateSongInfo({ songDetails: song });
+    const memoryReadout = { songID: 'one', songTimer: 0, gameStage: 'LAS_Options' };
+    const songDetails = { ...song };
+    sniffer.sniff = async () => ({ songDetails, memoryReadout });
+    assert.equal((await sniffer.readWeeklySong(song)).stage, 'las_options');
+    songDetails.psarcFileHash = 'other';
+    await assert.rejects(sniffer.readWeeklySong(song), /Selection changed/);
+    songDetails.psarcFileHash = 'first';
+    memoryReadout.songID = 'two';
+    await assert.rejects(sniffer.readWeeklySong(song), /Selection changed/);
+    memoryReadout.songID = 'one';
+    sniffer.stopped = true;
+    await assert.rejects(sniffer.readWeeklySong(song), /Selection changed/);
+});

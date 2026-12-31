@@ -13,6 +13,7 @@ export type Chart = {
     uploaded: number | null;
     updated: number | null;
     ready: boolean;
+    communityVerified?: boolean;
     unavailable?: boolean;
     eligible: number;
     mine: number | null;
@@ -24,28 +25,36 @@ export type Chart = {
 
 export const paths = ['Lead', 'Rhythm', 'Bass'];
 
-function Status({ chart, now }: { chart: Chart; now: number }) {
-    if (!chart.ready) {
+function Status({ chart, now, onVerify, locked }: {
+    chart: Chart; now: number; onVerify?: () => void; locked?: boolean;
+}) {
+    if (!onVerify) return <span className="chart-status">Needs confirmation</span>;
+    if (!chart.communityVerified) {
+        if (chart.own) return <span className="chart-status">Awaiting verification</span>;
         return (
-            <span className="chart-status" title="Waiting for a matching chart in RS Leaderboards">
-                Awaiting match
-            </span>
+            <button className="chart-verify" disabled={locked} onClick={onVerify}
+                aria-label={'Verify version of ' + chart.title + ' by ' + chart.artist}>
+                Verify version
+            </button>
         );
     }
-    if (chart.eligible > now) {
-        const date = new Date(chart.eligible).toLocaleDateString(undefined, {
-            month: 'short', day: 'numeric', timeZone: 'America/Toronto',
-        });
-        return <span className="chart-status">Returns {date}</span>;
-    }
-    return <span className="chart-status eligible">Eligible</span>;
+    const returns = chart.eligible > now && new Date(chart.eligible).toLocaleDateString(undefined, {
+        month: 'short', day: 'numeric', timeZone: 'America/Toronto',
+    });
+    return (
+        <span className="chart-status eligible" title="Another player confirmed the same version in Rocksmith.">
+            <span>Community verified{returns && <small>Returns {returns}</small>}</span>
+        </span>
+    );
 }
 
 // Use the same chart details at confirmation and in the shared list.
-export function ChartDetails({ chart, now, onReport }: {
+export function ChartDetails({ chart, now, onReport, onVerify, locked }: {
     chart: Chart;
     now: number;
     onReport?: () => void;
+    onVerify?: () => void;
+    locked?: boolean;
 }) {
     const year = chart.updated ?? chart.uploaded;
     const version = chart.version?.replace(/^v(?=\d)/i, '');
@@ -69,7 +78,7 @@ export function ChartDetails({ chart, now, onReport }: {
             <div className="chart-paths">
                 {paths.map(path => <span key={path} data-path={path}>{path}</span>)}
             </div>
-            <Status chart={chart} now={now} />
+            <Status chart={chart} now={now} onVerify={onVerify} locked={locked} />
             <div className="chart-tools">
                 <button className="chart-link" title="Open in Ignition"
                     aria-label={'Open ' + chart.title + ' in Ignition'}
@@ -101,6 +110,7 @@ type ListProps = {
     charts: Chart[];
     locked: boolean;
     now: number;
+    onVerify: (chart: Chart) => void;
     onVote: (chart: Chart) => void;
     onReport: (chart: Chart, issue: string) => void;
 };
@@ -198,7 +208,7 @@ function useVoteMotion(charts: Chart[]) {
     return list;
 }
 
-export function Nominations({ charts, now, locked, onVote, onReport }: ListProps) {
+export function Nominations({ charts, now, locked, onVote, onReport, onVerify }: ListProps) {
     const [reportId, setReportId] = useState<number>();
     const report = charts.find(chart => chart.id === reportId);
     const list = useVoteMotion(charts);
@@ -239,7 +249,8 @@ export function Nominations({ charts, now, locked, onVote, onReport }: ListProps
                                     <span>{chart.support}</span>
                                 </button>
                             )}
-                            <ChartDetails chart={chart} now={now} onReport={() => setReportId(chart.id)} />
+                            <ChartDetails chart={chart} now={now} locked={locked}
+                                onVerify={() => onVerify(chart)} onReport={() => setReportId(chart.id)} />
                         </li>
                     );
                 })}

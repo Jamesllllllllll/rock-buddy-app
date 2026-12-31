@@ -18,6 +18,8 @@ export enum VerificationState {
     Unverified,
 }
 
+type SyncResult = { newVersion: boolean; receipt?: { at: number; signature: string } };
+
 export interface SnifferState {
     activity: 'waiting' | 'sniffing' | 'paused' | 'error';
     status: string;
@@ -148,7 +150,7 @@ export class Sniffer {
     private boardKey = '';
     private refreshAt = 0;
     private manualSync = false;
-    private syncedCharts = new Map<string, { until: number; newVersion: boolean }>();
+    private syncedCharts = new Map<string, SyncResult & { until: number }>();
     private state: SnifferState = {
         activity: 'waiting',
         status: 'Waiting...',
@@ -306,6 +308,23 @@ export class Sniffer {
             throw new Error('This gameplay session has ended.');
         }
         return post(url, data);
+    }
+
+    // The leaderboard can still be displaying the previous selection. Re-read
+    // the game on confirmation and reject a changed file or a stopped reader.
+    public async readWeeklySong(expected: SongInfo): Promise<{ song: SongInfo; stage: string }> {
+        const { songDetails: song, memoryReadout: memory } = await this.sniff();
+        if (this.stopped || this._isPaused || this.state.error || !song || !memory ||
+            memory.songID !== song.songID || !approxEqual(memory.songTimer, 0) ||
+            song.songID !== expected.songID || song.psarcFileHash !== expected.psarcFileHash ||
+            this.state.song?.songID !== expected.songID || this.state.song.psarcFileHash !== expected.psarcFileHash) {
+            throw new Error('Selection changed. Select the song again in Rocksmith.');
+        }
+        return { song, stage: String(memory.gameStage).trim().toLowerCase() };
+    }
+
+    public weeklyReceipt(song: SongInfo) {
+        return this.syncedCharts.get(chartKey({ songDetails: song })!)?.receipt;
     }
 
     // Request a history sync on the next eligible refresh.
@@ -1236,7 +1255,7 @@ export class Sniffer {
         const chart = chartKey(rocksnifferData)!;
         const { newVersion } = result;
         this.syncedCharts.delete(chart);
-        this.syncedCharts.set(chart, { until: Date.now() + 300000, newVersion });
+        this.syncedCharts.set(chart, { until: Date.now() + 300000, ...result });
         if (this.syncedCharts.size > 32) this.syncedCharts.delete(this.syncedCharts.keys().next().value!);
 
         // The first read may have preceded registration of this chart. History imports also
@@ -1259,7 +1278,7 @@ export class Sniffer {
     }
 
     // Sync chart metadata and permitted history, then check for a newer chart version.
-    private async syncWithServer(snortData: any): Promise<false | { newVersion: boolean }> {
+    private async syncWithServer(snortData: any): Promise<false | SyncResult> {
         const host = await window.api.getHost();
 
         logMessage(snortData['version']);
@@ -1268,6 +1287,7 @@ export class Sniffer {
             auth_data: this.auth,
             song_data: snortData,
             lurk_mode: this._lurkMode || !this._rocksmith.importHistory,
+            weekly_selection: true,
         });
 
         if ('error' in sync_response) {
@@ -1307,14 +1327,15 @@ export class Sniffer {
             return false;
         }
 
+        const receipt = sync_response.weekly_receipt;
         if ('versions' in version_response) {
             const currentVersion = snortData['version'].trim();
             const versionsAvailable = version_response['versions'];
 
-            return { newVersion: !(await this.isLatestVersion(currentVersion, versionsAvailable)) };
+            return { receipt, newVersion: !(await this.isLatestVersion(currentVersion, versionsAvailable)) };
         }
 
-        return { newVersion: false };
+        return { receipt, newVersion: false };
     }
 
     // Compare known chart versions when all version strings can be interpreted safely.

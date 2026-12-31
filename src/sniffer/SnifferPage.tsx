@@ -1,3 +1,4 @@
+import { WeeklyConfirmation } from '../weekly/WeeklyConfirmation';
 import { Feedback } from '../ui/Feedback';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router-dom';
@@ -37,6 +38,10 @@ function useDisplayedSong(current: SnifferState) {
     if (pending && ready && current.song && !current.error && !current.live?.active &&
         current.path === ready.path && current.mode === ready.mode &&
         current.difficulty === ready.difficulty && (ready.leaderboard.validUntil ?? Infinity) > Date.now()) {
+        // A same-title switch can be an older download of the weekly song.
+        if (ready.leaderboard.weekly && ready.song?.songName === current.song.songName &&
+            ready.song.artistName === current.song.artistName &&
+            ready.song.psarcFileHash !== current.song.psarcFileHash) return current;
         return ready;
     }
     return current;
@@ -65,7 +70,11 @@ function SnifferView({ engine }: { engine: Sniffer }) {
         <main className="sniffer-page">
             <div className="page-heading">
                 <h1>Leaderboard Sniffer</h1>
-                {song && leaderboard.weekly && <strong className="sniffer-weekly">Weekly Challenge</strong>}
+                {song && leaderboard.weekly && (
+                    <strong className="sniffer-weekly" title="You have the right version for this week’s challenge.">
+                        Weekly Challenge
+                    </strong>
+                )}
                 {state.lurkMode && <strong className="lurk-mode-notice">LURK MODE ON (SCORES WILL NOT BE RECORDED)</strong>}
                 <div className="sniffer-actions">
                     <span role="status">{state.status}</span>
@@ -73,6 +82,7 @@ function SnifferView({ engine }: { engine: Sniffer }) {
                         disabled={!state.canSnort} onClick={() => engine.queueSnort()}>Snort</button>}
                 </div>
             </div>
+            <WeeklyConfirmation state={state} />
             <Feedback message={state.error || state.syncWarning || ''} polite>
                 {state.filesRemaining !== undefined && (
                     <span> {state.filesRemaining} {state.filesRemaining === 1 ? 'file' : 'files'} remaining.</span>
@@ -208,6 +218,7 @@ export function SnifferPage() {
     return (
         <main>
             <h1>Leaderboard Sniffer</h1>
+            <WeeklyConfirmation />
             <AsyncState loading={!error} error={error} retry={retry} />
             {error && (
                 <p>

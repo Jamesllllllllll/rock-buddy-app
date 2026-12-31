@@ -126,6 +126,10 @@ export function displayData(state: SnifferState, userId: number, limit = 30, pre
     // Freeze the entire last frame during a lookup, including its title, metrics and progress.
     // An empty array is a completed board. No selection, faults and unsupported charts clear it.
     if (!same || leaderboard.mode !== mode || leaderboard.pending) {
+        // Never carry the weekly label across a pending lookup for a different
+        // version of the same song. The two titles can look identical in OBS.
+        if (previous?.track.weekly && previous.track.artist === song.artistName &&
+            previous.track.title === song.songName) return null;
         return previous && previous.validUntil > Date.now() ? previous : null;
     }
     const scores = leaderboard.scores;
