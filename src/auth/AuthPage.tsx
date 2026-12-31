@@ -1,3 +1,4 @@
+import { Feedback } from '../ui/Feedback';
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { request } from '../ui/api';
@@ -104,10 +105,8 @@ export function AuthPage({ signup = false }: { signup?: boolean }) {
                     )}
                 </fieldset>
             </form>
-            {(action.error || session.state.error) && (
-                <p role="alert">{action.error || session.state.error}</p>
-            )}
-            {notice && <p role="status">{notice}</p>}
+            <Feedback message={action.error || session.state.error || ''} />
+            <Feedback message={notice} success />
             <p>
                 <Link to={signup ? '/login' : '/signup'}>{signup ? 'Log In' : 'Sign Up'}</Link>
             </p>

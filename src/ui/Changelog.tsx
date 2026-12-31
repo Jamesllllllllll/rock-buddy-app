@@ -1,3 +1,4 @@
+import { Feedback } from './Feedback';
 import { Modal } from './Modal';
 import { useRef, useState } from 'react';
 import { useDesktopState } from './useDesktopState';
@@ -104,7 +105,11 @@ export function Changelog({ version, onClose }: { version: string; onClose: () =
                     <span aria-hidden={isChecking}>Check for updates</span>
                     <span aria-hidden={!isChecking}>Checking…</span>
                 </button>
-                <span role="status">{error || update?.message}</span>
+                {error || update?.status === 'error' ? (
+                    <Feedback message={error || update?.message || ''} polite />
+                ) : (
+                    <span role="status">{update?.message}</span>
+                )}
                 <small className="changelog-update-hint">RS Leaderboards automatically checks for updates</small>
             </div>
             <div className="changelog-content" tabIndex={0} aria-label="Release notes">

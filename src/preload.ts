@@ -91,11 +91,12 @@ export const API = {
     resolveRocksmithConfig: async () => ipcRenderer.invoke('resolve-rocksmith-config'),
     getRocksmithProfiles: async (steamUserDataPath: string, steamProfile: string) => ipcRenderer.invoke('get-rocksmith-profiles', steamUserDataPath, steamProfile),
 
-    // Control the screenshot server used by streaming addons.
-    openAddonsFolder: async () => ipcRenderer.send('open-addons-folder'),
-    enableAddons: async (host: string, port: number) => ipcRenderer.send('enable-addons', host, port),
-    disableAddons: async () => ipcRenderer.send('disable-addons'),
+    obsSource: (id: number, action: 'start' | 'stop' | 'copy' | 'refresh-addons'): Promise<string | null> =>
+        ipcRenderer.invoke('obs-source', id, action),
+    obsFrame: (id: number, svg: string) => ipcRenderer.send('obs-frame', id, svg),
 
+    // Open the optional streaming PC client files.
+    openAddonsFolder: async () => ipcRenderer.send('open-addons-folder'),
 };
 
 contextBridge.exposeInMainWorld('api', API);

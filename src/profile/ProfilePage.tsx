@@ -1,3 +1,4 @@
+import { WeeklyBadges } from '../weekly/WeeklyPage';
 import { useState } from 'react';
 import { request } from '../ui/api';
 import { useAuth } from '../ui/Session';
@@ -97,6 +98,7 @@ export function ProfileContent({ username }: { username?: string }) {
                         await profile.setData(saved);
                     }} />
                 ))}
+            {profile.data && <WeeklyBadges username={username}/>}
             <AsyncState {...stats} retry={stats.reload} />
             {stats.data && (
                 <div className="stats">

@@ -1,0 +1,213 @@
+import { durationString } from '../common/functions';
+import type { SnifferState } from '../sniffer/sniffer';
+import { rankedScores } from '../ui/Leaderboard';
+import { scoreColumns, tableFonts, type ScoreColumn, type TableFont } from '../ui/ScoreColumns';
+
+export const palettes = {
+    Glass: {
+        background: '#111827',
+        opacity: 72,
+        border: '#66768c',
+        text: '#ffffff',
+        heading: '#c4d4ef',
+        highlight: '#7df4da',
+        stripe: '#27344a',
+        accent: '#56e2bf',
+    },
+    Transparent: {
+        background: '#000000',
+        opacity: 0,
+        border: '#ffffff',
+        text: '#ffffff',
+        heading: '#ffe293',
+        highlight: '#fff891',
+        stripe: '#000000',
+        accent: '#ffd372',
+    },
+    Midnight: {
+        background: '#161123',
+        opacity: 97,
+        border: '#6c568f',
+        text: '#f6edff',
+        heading: '#c4a4ff',
+        highlight: '#ffd591',
+        stripe: '#291f3b',
+        accent: '#b48afa',
+    },
+    Paper: {
+        background: '#ffffff',
+        opacity: 96,
+        border: '#93a4b6',
+        text: '#142433',
+        heading: '#40516e',
+        highlight: '#1356bc',
+        stripe: '#e7eef7',
+        accent: '#3364c4',
+    },
+};
+
+export const columns: ScoreColumn[] = [
+    'rank',
+    'username',
+    'mastery',
+    'streak',
+    'score',
+    'playCount',
+    'lastPlayed',
+];
+export const defaults = {
+    ...palettes.Glass,
+    font: 'system' as TableFont,
+    size: 21,
+    rows: 8,
+    borderWidth: 1,
+    song: true,
+    stats: true,
+    headingRow: true,
+    table: true,
+    progress: true,
+    order: columns,
+    hidden: ['playCount', 'lastPlayed'] as ScoreColumn[],
+    widths: { rank: 87, username: 266, mastery: 166, streak: 105, score: 166, playCount: 154, lastPlayed: 280 },
+};
+export type Settings = typeof defaults;
+
+// Only display values from the public Sniffer view. Never pass the engine or auth object to OBS.
+export function displayData(state: SnifferState, userId: number, limit = 30) {
+    if (!state.song || state.error) {
+        return null;
+    }
+    const { song, live, leaderboard, path, difficulty, mode } = state;
+    const selection = leaderboard.selection;
+    const same =
+        !selection ||
+        (selection.songId === song.songID &&
+            selection.chartHash === song.psarcFileHash &&
+            selection.path === path &&
+            (mode !== 'sa' || selection.difficulty === difficulty));
+    const scores = same && leaderboard.mode === mode ? (leaderboard.scores ?? []) : [];
+    const notes = live?.noteData;
+    const metrics = notes
+        ? [
+              Number(notes.Accuracy).toFixed(2) + '%',
+              notes.TotalNotesHit + '/' + notes.TotalNotes + ' notes',
+              'Streak ' + notes.CurrentHitStreak + '/' + notes.HighestHitStreak,
+          ]
+        : [];
+    if (live?.active) {
+        metrics.push(durationString(live.songTimer) + ' / ' + durationString(live.songLength));
+    }
+    return {
+        song: song.artistName + ' – ' + song.songName,
+        mode,
+        path: path.toUpperCase() + '  ·  ' + (mode === 'las' ? 'Learn a Song' : 'Score Attack ' + difficulty),
+        stats: metrics.join('    ·    '),
+        progress:
+            live?.active && live.songLength ? Math.min(1, Math.max(0, live.songTimer / live.songLength)) : 0,
+        rows: rankedScores(scores.slice(0, limit), mode).map(score => ({
+            mine: score.user_id === userId,
+            rank: String(score.rank),
+            username: score.username,
+            lastPlayed: score.last_played ?? '—',
+            playCount: String(score.play_count ?? '—'),
+            mastery: (score.verified ? '✓ ' : '') + (score.mastery * 100).toFixed(2) + '%',
+            score: Number(score.score).toLocaleString('en-US'),
+            streak: String(score.streak),
+        })),
+    };
+}
+
+export const sample = {
+    song: 'Neon Coast – Night Drive',
+    path: 'LEAD  ·  Learn a Song',
+    mode: 'las',
+    stats: '96.50%    ·    193/200 notes    ·    Streak 42/88    ·    1:46 / 3:42',
+    progress: 0.48,
+    rows: [
+        'FretFox',
+        'StudioBlue',
+        'CopperSky',
+        'SixString',
+        'NightOwl',
+        'RiffLab',
+        'WestSide',
+        'SilverLake',
+    ].map((username, i) => ({
+        rank: String(i + 1),
+        username,
+        mine: i === 1,
+        mastery: '✓ ' + (99.85 - i * 1.5).toFixed(2) + '%',
+        streak: String(316 - i * 19),
+        playCount: String(24 - i),
+        lastPlayed: '2026-12-28',
+        score: '102,455',
+    })),
+};
+
+function escape(value: string) {
+    return value
+        .replace(/[\u0000-\u001f]/g, ' ')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;');
+}
+
+// Share a single transparent SVG across the preview and local file. Clip long cells independently.
+export function frame(settings: Settings, data: typeof sample) {
+    const s = settings;
+    const fields = scoreColumns(data.mode, s.order).filter(c => !s.hidden.includes(c.id));
+    const width = Math.max(
+        320,
+        fields.reduce((sum, c) => sum + s.widths[c.id], 32),
+    );
+    const line = Math.ceil(s.size * 1.65);
+    const rows = data.rows.slice(0, s.rows);
+    let y = 12;
+    const parts: string[] = [];
+    const color = (value: string) => (/^#[0-9a-f]{6}$/i.test(value) ? value : '#ffffff');
+    function text(value: string, fill: string, x = 16, span = width - 32, weight = 400, size = s.size) {
+        parts.push(
+            `<svg x="${x}" y="${y}" width="${span}" height="${line}" overflow="hidden"><text x="0" y="${Math.round((line + size * 0.68) / 2)}" fill="${color(fill)}" font-size="${size}" font-weight="${weight}">${escape(value)}</text></svg>`,
+        );
+    }
+    if (s.song) {
+        text(data.song, s.text, 16, width - 32, 700, s.size * 1.15);
+        y += line;
+        text(data.path, s.heading, 16, width - 32, 600, s.size * 0.83);
+        y += line;
+    }
+    if (s.stats && data.stats) {
+        text(data.stats, s.text, 16, width - 32, 500, s.size * 0.85);
+        y += line;
+    }
+    if (s.progress && data.progress) {
+        parts.push(
+            `<rect x="16" y="${y}" width="${(width - 32) * data.progress}" height="3" fill="${color(s.accent)}"/>`,
+        );
+        y += 9;
+    }
+    if (s.table && rows.length) {
+        for (let i = s.headingRow ? -1 : 0; i < rows.length; i++) {
+            const row = rows[i];
+            if (i % 2 === 1) {
+                parts.push(
+                    `<rect x="1" y="${y}" width="${width - 2}" height="${line}" fill="${color(s.stripe)}" opacity="${s.opacity / 100}"/>`,
+                );
+            }
+            let x = 16;
+            for (const c of fields) {
+                const fill = !row ? s.heading : row.mine ? s.highlight : s.text;
+                text(row ? row[c.id] : c.label, fill, x, s.widths[c.id] - 5, !row || row.mine ? 700 : 400);
+                x += s.widths[c.id];
+            }
+            y += line;
+        }
+    }
+    const height = y + 12;
+    const font = tableFonts[s.font]?.family ?? 'sans-serif';
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" font-family="${escape(font)}">
+        <rect x="2" y="2" width="${width - 4}" height="${height - 4}" rx="9" fill="${color(s.background)}" fill-opacity="${s.opacity / 100}" stroke="${color(s.border)}" stroke-width="${s.borderWidth}"/>
+        ${parts.join('')}</svg>`;
+    return { svg: parts.length ? svg : '', width, height };
+}

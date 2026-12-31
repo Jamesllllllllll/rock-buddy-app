@@ -12,6 +12,7 @@ import {
     screen,
     waitFor,
 } from '@testing-library/react';
+import { defaults as obsDefaults } from '../../src/obs/frame';
 import { App } from '../../src/ui/App';
 import { whatsNewSeenKey } from '../../src/ui/WhatsNew';
 import { useResource } from '../../src/ui/useResource';
@@ -33,6 +34,8 @@ function mockApi() {
     const calls: string[] = [];
     const stats = { overall: 1, lead: 1, rhythm: 0, bass: 0 };
     window.api = {
+        obsSource: async () => 'C:/Fixture/RS Leaderboards.html',
+        obsFrame: () => {},
         getBetaNotice: async () => null,
         getUpdateState: async () => ({ status: 'disabled', message: '' }),
         onUpdateState: () => () => {},
@@ -61,6 +64,7 @@ function mockApi() {
         requestBackend: async (url: string) => {
             const endpoint = url.split('/').pop()!;
             calls.push(endpoint);
+            if (endpoint === 'weekly.php') return { disabled: true, awards: [] };
             if (endpoint === 'authenticate.php') return { success: true };
             if (endpoint === 'check_account_activation.php') return { activated: true };
             if (endpoint === 'get_account_info.php')
@@ -602,4 +606,280 @@ test('What’s new waits for the welcome and can enable the running overlay once
         cleanup();
         Sniffer.create = originalCreate;
     }
+});
+
+test('OBS edits stay local, can be copied and never broadcast the sample', async () => {
+    mockApi();
+    const commands: string[] = [];
+    const frames: string[] = [];
+    window.api.obsSource = async (_id, action) => {
+        commands.push(action);
+        return 'C:/Fixture/RS Leaderboards.html';
+    };
+    window.api.obsFrame = (_id, frame) => { frames.push(frame); };
+    localStorage.setItem('obs-overlay-v1:1', JSON.stringify({ ...obsDefaults, enabled: false, shadow: true, size: 24 }));
+    const view = render(<MemoryRouter initialEntries={['/weekly']}><App /></MemoryRouter>);
+    await waitFor(() => assert.ok(commands.includes('start')));
+    fireEvent.click(await screen.findByText('OBS Overlay'));
+    fireEvent.click(await screen.findByText('Transparent'));
+    assert.ok(screen.queryByLabelText('Enable local source') === null);
+    const file = await screen.findByDisplayValue('C:/Fixture/RS Leaderboards.html') as HTMLInputElement;
+    assert.ok(file.readOnly);
+    const copy = screen.getByRole('button', { name: 'Copy path' });
+    assert.ok(file.nextElementSibling === copy);
+    fireEvent.click(copy);
+    await screen.findByText('Copied');
+    assert.ok(commands.includes('copy'));
+    assert.ok(frames.length > 0 && frames.every(frame => frame === ''));
+    fireEvent.click(screen.getByText('Layout'));
+    assert.ok(screen.queryByLabelText('Text shadow') === null);
+    const preview = screen.getByAltText('OBS overlay preview') as HTMLImageElement;
+    assert.ok(!decodeURIComponent(preview.src).includes('text-shadow'));
+    fireEvent.click(screen.getByText('Columns'));
+    fireEvent.click(screen.getByLabelText('Move Username left'));
+    assert.ok(!commands.includes('stop'));
+    view.unmount();
+    assert.ok(commands.includes('stop'));
+    const saved = JSON.parse(localStorage.getItem('obs-overlay-v1:1') || '{}');
+    assert.equal(saved.size, 24);
+    assert.equal(saved.enabled, undefined);
+    assert.equal(saved.shadow, undefined);
+    assert.equal(saved.opacity, 0);
+    assert.equal(saved.order[0], 'username');
+});
+
+test('Weekly preview lets an older chart through and votes for the intended round', async () => {
+    mockApi();
+    const backend = window.api.requestBackend;
+    const sent: any[] = [];
+    const chart = { id: 72, artist: 'Artist', title: 'Title', updated: 2022, missing: [], ready: true, support: 4 };
+    const next = Date.now() + 100000;
+    window.api.requestBackend = async (url, payload) => {
+        if (!url.endsWith('weekly.php')) {
+            return backend(url, payload);
+        }
+        sent.push(payload);
+        if (payload.action === 'resolve') {
+            return { chart, preview: "confirmed-72" };
+        }
+        const choice = sent.find(p => p.action === 'vote')?.id;
+        return { now: Date.now(), next, first: next, opens: 0, ballot: [chart], choice, nominations: [chart],
+            nominationsRemaining: sent.some(p => p.action === 'nominate') ? 0 : 1, nominationsReset: next, board: null };
+    };
+    render(<MemoryRouter initialEntries={['/weekly']}><App /></MemoryRouter>);
+    fireEvent.click(await screen.findByText('Nominations'));
+    assert.ok(screen.getByText('1 left this week').isConnected);
+    const input = screen.getByLabelText('Ignition link or ID') as HTMLInputElement;
+    const paste = (text: string) => fireEvent.paste(input, { clipboardData: { getData: () => text } });
+    for (const value of ['0', '012', '-72', '7.2', '12345678901', '72#hash', '72/extra',
+        'https://ignition4.customsforge.com.example.com/cdlc/72']) {
+        paste(value);
+        assert.equal(input.getAttribute('aria-invalid'), 'true');
+    }
+    const alert = screen.getByRole('alert');
+    assert.ok(alert.closest('.feedback-stack'));
+    assert.ok(!alert.closest('.weekly-page'));
+    assert.equal(input.getAttribute('aria-describedby'), alert.id);
+    assert.equal(sent.some(p => p.action === 'resolve'), false);
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss message' }));
+    assert.ok(screen.queryByRole('alert') === null);
+    paste('wrong');
+    fireEvent.change(input, { target: { value: '72' } });
+    assert.ok(screen.queryByRole('alert') === null);
+    assert.equal(input.getAttribute('aria-invalid'), 'false');
+    fireEvent.click(screen.getByText('Check chart'));
+    await screen.findByText('Confirm nomination');
+    assert.equal(input.value, 'https://ignition4.customsforge.com/cdlc/72');
+    fireEvent.click(screen.getByText('Cancel'));
+    paste('  72  ');
+    await screen.findByText('Confirm nomination');
+    assert.equal(input.value, 'https://ignition4.customsforge.com/cdlc/72');
+    fireEvent.click(screen.getByText('Cancel'));
+    paste('  https://ignition4.customsforge.com/cdlc/72/?share=abc#top  ');
+    await screen.findByText('2025 charting standards');
+    assert.equal(input.value, 'https://ignition4.customsforge.com/cdlc/72');
+    assert.deepEqual(sent.filter(p => p.action === 'resolve').map(p => p.url), Array(3).fill(input.value));
+    assert.equal(sent.some(p => p.action === 'nominate'), false);
+    fireEvent.change(input, { target: { value: '72' } });
+    assert.equal(screen.queryByText('Confirm nomination') === null, true);
+    fireEvent.click(screen.getByText('Check chart'));
+    fireEvent.click(await screen.findByText('Confirm nomination'));
+    await screen.findByText('Song nominated.');
+    await screen.findByText(/Both nominations used.* ET/);
+    assert.ok(screen.queryByLabelText('Ignition link or ID') === null);
+    assert.ok(screen.getByRole('button', { name: 'Upvote for Title by Artist, 4 votes' }).getAttribute('aria-disabled') === 'false');
+    fireEvent.click(screen.getByText('Vote'));
+    const vote = screen.getByRole('button', { name: 'Vote', pressed: false });
+    fireEvent.click(vote);
+    const selected = await screen.findByRole('button', { name: 'Your vote', pressed: true });
+    assert.ok(selected === vote);
+    assert.ok(selected.hasAttribute('disabled'));
+    assert.ok(screen.queryByText('Vote saved.') === null);
+    assert.ok(sent.some(p => p.action === 'nominate' && p.url.endsWith('/72') && p.preview === 'confirmed-72'));
+    assert.ok(sent.some(p => p.action === 'vote' && p.id === 72 && p.start === next));
+});
+
+test('A nomination keeps its vote button when gaining and losing a place', async () => {
+    mockApi();
+    const backend = window.api.requestBackend;
+    const next = Date.now() + 100000;
+    const first = { id: 21, artist: 'Band', title: 'First', missing: [], ready: true, support: 4 };
+    const second = { ...first, id: 22, title: 'Second', ready: false };
+    const missing = { ...first, id: 23, title: 'Incomplete', missing: ['Bass'] };
+    const votes: unknown[] = [];
+    let mine = false;
+
+    window.api.requestBackend = async (url, payload) => {
+        if (!url.endsWith('weekly.php')) {
+            return backend(url, payload);
+        }
+        if (payload.action === 'upvote') {
+            votes.push([payload.id, payload.enabled]);
+            mine = !!payload.enabled;
+            return {};
+        }
+        const nominations = mine ? [{ ...second, support: 5, mine: 1 }, first] : [first, second, missing];
+        return { now: Date.now(), next, first: next + 100000, opens: 0, ballot: [], nominations, board: null };
+    };
+    render(<MemoryRouter initialEntries={['/weekly']}><App /></MemoryRouter>);
+    const button = await screen.findByRole('button', { name: 'Upvote for Second by Band, 4 votes' });
+    const list = screen.getByRole('list', { name: 'Community nominations' });
+    assert.ok(list.lastElementChild?.contains(button));
+    assert.ok(screen.queryByText('Incomplete') === null);
+    assert.ok(screen.getByText('Awaiting match').isConnected);
+
+    fireEvent.click(button);
+    await waitFor(() => assert.equal(button.getAttribute('aria-pressed'), 'true'));
+    assert.ok(list.firstElementChild?.contains(button));
+    assert.equal(button.textContent, '5');
+    await waitFor(() => assert.equal(button.getAttribute('aria-disabled'), 'false'));
+    fireEvent.click(button);
+    await waitFor(() => assert.equal(button.getAttribute('aria-pressed'), 'false'));
+    assert.ok(list.lastElementChild?.contains(button));
+    assert.deepEqual(votes, [[22, true], [22, false]]);
+});
+
+test('Weekly keeps its title, timer and tabs through a slow results request, failure and retry', async () => {
+    mockApi();
+    const backend = window.api.requestBackend;
+    const now = Date.now();
+    const current = { now, next: now + 100000, first: now - 1000, opens: 0, ballot: [], nominations: [],
+        board: { start: now - 1000, finish: now + 100000, winner: 1,
+            finalists: [{ id: 1, artist: 'Band', title: 'Current' }], scores: [] } };
+    let finish!: (response: object) => void;
+    const pending = new Promise<object>(resolve => { finish = resolve; });
+    let attempts = 0;
+    window.api.requestBackend = async (url, payload) => {
+        if (!url.endsWith('weekly.php')) return backend(url, payload);
+        if (!payload.history) return current;
+        return ++attempts === 1 ? pending : { ...current, board: null };
+    };
+    render(<MemoryRouter initialEntries={['/weekly']}><App /></MemoryRouter>);
+    await screen.findByText('Band – Current');
+    const heading = screen.getByRole('heading', { name: 'Weekly challenge' });
+    const clock = screen.getByText(/Challenge and voting close/);
+    const results = screen.getByText('Results');
+    fireEvent.click(results);
+    await screen.findByRole('status', { name: 'Loading Results' });
+    assert.ok(heading.isConnected && clock.isConnected && results.isConnected);
+    assert.equal(results.getAttribute('aria-pressed'), 'true');
+    assert.ok(screen.queryByText('Band – Current') === null);
+    assert.ok(screen.queryByText('Loading…') === null);
+
+    finish({ error: 'Results unavailable' });
+    await screen.findByText('Results unavailable');
+    assert.ok(heading.isConnected && clock.isConnected && results.isConnected);
+    fireEvent.click(screen.getByText('Retry'));
+    await screen.findByText('No completed challenges yet.');
+    assert.ok(heading.isConnected && clock.isConnected && results.isConnected);
+    fireEvent.click(screen.getByText('This week'));
+    assert.ok(screen.getByText('Band – Current').isConnected);
+    await waitFor(() => assert.ok(screen.queryByRole('status', { name: 'Loading page data' }) === null));
+});
+
+test('Weekly covers use the RockList cache and the rules follow the player journey', async () => {
+    mockApi();
+    const backend = window.api.requestBackend;
+    const start = Date.parse('2027-01-04T05:00:00Z');
+    const next = Date.parse('2027-01-11T05:00:00Z');
+    const chart = { id: 72, artist: 'Artist', title: 'Title', missing: [], ready: true, support: 4,
+        artworkPath: '/api/song-artwork/fixture.webp' };
+    window.api.requestBackend = async (url, payload) => {
+        if (!url.endsWith('weekly.php')) {
+            return backend(url, payload);
+        }
+        return {
+            now: start + 1000, next, first: start, opens: 0, ballot: [chart],
+            nominations: [chart, { ...chart, id: 73, artworkPath: 'https://example.test/photo.webp' }],
+            board: { start, finish: next, winner: chart.id, finalists: [chart], scores: [] },
+        };
+    };
+    render(<MemoryRouter initialEntries={['/weekly']}><App /></MemoryRouter>);
+    await screen.findByText(/Challenge and voting close/);
+    assert.match(screen.getByText(/Mon, Jan 11/).textContent ?? '', /12:00 AM ET/);
+    const cover = () => document.querySelector<HTMLImageElement>('.weekly-cover img');
+    const url = 'https://rocklist.live/api/song-artwork/fixture.webp';
+    assert.equal(cover()?.src, url);
+    fireEvent.click(screen.getByText('Vote'));
+    assert.equal(cover()?.src, url);
+    fireEvent.click(screen.getByText('Nominations'));
+    assert.equal(document.querySelectorAll('.weekly-cover img').length, 1);
+    fireEvent.error(cover()!);
+    assert.equal(document.querySelectorAll('.weekly-cover svg').length, 2);
+    fireEvent.click(screen.getByText('Rules'));
+    assert.deepEqual(Array.from(document.querySelectorAll('.weekly-rules h2'), h => h.textContent),
+        ['Nominate a song', 'Vote for next week’s song', 'Play this week’s challenge']);
+    assert.ok(screen.getByText('two songs per week').isConnected);
+    assert.ok(screen.queryByText(/Use the flag/) === null);
+    assert.ok(screen.getByText(/Alternate and bonus arrangements don’t count/).isConnected);
+});
+
+test('Rejected links show the public reason or open the exact winning week', async () => {
+    mockApi();
+    const backend = window.api.requestBackend;
+    const now = Date.now();
+    const winning = now - 21 * 86400000;
+    const link = 'https://ignition4.customsforge.com/cdlc/';
+    const chart = { id: 77, title: 'Winner', artist: 'Artist', total: 9 };
+    const board = { start: winning, finish: winning + 604800000, winner: 77, finalists: [chart], scores: [] };
+    window.api.requestBackend = async (url, payload) => {
+        if (!url.endsWith('weekly.php')) {
+            return backend(url, payload);
+        }
+        if (payload.action === 'resolve') {
+            if (payload.url === link + '77') {
+                return { error: 'This song has already won a weekly challenge.', weeklyStart: winning };
+            }
+            return { error: 'This nomination is inactive. The download was removed.' };
+        }
+        return { now, next: now + 100000, first: winning, opens: 0, ballot: [], nominations: [],
+            board: payload.week === winning ? board : null };
+    };
+    render(<MemoryRouter initialEntries={['/weekly']}><App /></MemoryRouter>);
+    fireEvent.click(await screen.findByText('Nominations'));
+    const input = screen.getByLabelText('Ignition link or ID');
+    fireEvent.paste(input, { clipboardData: { getData: () => link + '76' } });
+    await screen.findByText(/inactive. The download was removed/);
+    assert.ok(screen.queryByText('Confirm nomination') === null);
+    fireEvent.paste(input, { clipboardData: { getData: () => link + '77' } });
+    fireEvent.click(await screen.findByRole('button', { name: /View results for/ }));
+    await screen.findByText('Artist – Winner');
+    assert.equal(screen.getByText('Results').getAttribute('aria-pressed'), 'true');
+});
+
+test('Weekly badges on a profile include participation and separate podiums', async () => {
+    mockApi();
+    const backend = window.api.requestBackend;
+    window.api.requestBackend = async (url, body) => {
+        if (!url.endsWith('weekly.php')) {
+            return backend(url, body);
+        }
+        const chart = { artist: 'Test artist', title: 'Test title', start: 1799038800000 };
+        return { awards: [{ ...chart, place: 0, path: 'All' }, { ...chart, place: 1, path: 'Lead' },
+            { ...chart, place: 3, path: 'Bass' }] };
+    };
+    render(<MemoryRouter initialEntries={['/profile']}><App /></MemoryRouter>);
+    await screen.findByText('Participation');
+    assert.ok(screen.getByText('Gold Lead').isConnected);
+    assert.ok(screen.getByText('Bronze Bass').isConnected);
 });

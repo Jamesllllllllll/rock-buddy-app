@@ -1,11 +1,22 @@
-//How often to poll the addon service (in milliseconds)
-var pollrate = 100;
+const overlay = document.querySelector('img');
 
-function refresh() {
-	fetch('http://' + addonsHost + ':' + addonsPort)
-    .then(response => response.text())
-    .then(data => document.getElementById('data').innerHTML = '<img src="' + data + '">')
-    .catch(error => console.error(error));
+// Clear the last frame if the gaming PC disconnects or the player signs out.
+async function refresh() {
+    try {
+        const response = await fetch('http://' + addonsHost + ':' + addonsPort, {
+            cache: 'no-store',
+            signal: AbortSignal.timeout(3000),
+        });
+        const image = await response.text();
+        if (!response.ok || !image.startsWith('data:image/svg+xml;base64,')) {
+            throw new Error('Overlay unavailable');
+        }
+        overlay.src = image;
+        setTimeout(refresh, 250);
+    } catch {
+        overlay.removeAttribute('src');
+        setTimeout(refresh, 1500);
+    }
 }
 
-setInterval(refresh, pollrate);
+refresh();

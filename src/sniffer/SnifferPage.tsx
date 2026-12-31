@@ -1,3 +1,4 @@
+import { Feedback } from '../ui/Feedback';
 import { useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router-dom';
 import { durationString } from '../common/functions';
@@ -37,7 +38,7 @@ function SnifferView({ engine }: { engine: Sniffer }) {
                         disabled={!state.canSnort} onClick={() => engine.queueSnort()}>Snort</button>}
                 </div>
             </div>
-            {state.error && <p role="status">{state.error}</p>}
+            <Feedback message={state.error || ''} polite />
             {song && (
                 <>
                     <div className="sniffer-summary">

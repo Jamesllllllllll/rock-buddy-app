@@ -1,4 +1,5 @@
 import './dom';
+import { defaults, displayData, frame } from '../../src/obs/frame';
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
@@ -245,4 +246,18 @@ test('overlay settings save the selected background and close with Done', async 
     assert.deepEqual(requests, [['read', undefined], ['save', { background: 'opaque' }]]);
     fireEvent.click(view.getByRole('button', { name: 'Done' }));
     assert.equal(closed, true);
+});
+
+
+test('OBS only renders escaped display fields for the selected arrangement', () => {
+    const state = menuState();
+    state.leaderboard.scores = [{ ...score(me, true, 0.9), username: '<script>&' }];
+    const image = frame({ ...defaults, opacity: 0 }, displayData(state, me)!);
+    assert.match(image.svg, /&lt;script&gt;&amp;/);
+    assert.match(image.svg, /fill-opacity="0"/);
+    assert.ok(!image.svg.includes('<script>'));
+    assert.ok(!image.svg.includes('psarcFileHash'));
+    state.path = 'bass';
+    assert.equal(displayData(state, me)?.rows.length, 0);
+    assert.equal(displayData({ ...state, song: null }, me), null);
 });

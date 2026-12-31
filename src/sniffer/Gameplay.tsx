@@ -62,7 +62,7 @@ export function GameplayProvider({ children }: { children: ReactNode }) {
             previousRevision = current;
             void client.invalidateQueries({
                 queryKey: ['resource'],
-                predicate: query => /^(stats|rank|ranks|scores):/.test(String(query.queryKey[1])),
+                predicate: query => /^(stats|rank|ranks|scores|weekly):/.test(String(query.queryKey[1])),
             });
         });
     }, [client, engine]);

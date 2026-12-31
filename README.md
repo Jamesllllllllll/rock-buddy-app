@@ -21,11 +21,33 @@ Compare your Rocksmith 2014 scores on official songs and custom charts at [RS Le
 
 To submit scores, leave **Lurk Mode** off. Choosing **Use External RockSniffer** turns it on. Importing a score from your save file does not verify it.
 
+## Weekly challenge
+
+You can nominate two songs each week. The limit resets Mondays at midnight Eastern. In **Weekly → Nominations**, paste an Ignition link or enter its numeric chart ID to preview the song. Check the charter, version and paths, then choose **Confirm nomination** to add it to the community list. You can upvote multiple songs or remove your upvotes. The three finalists are drawn at random, with one extra chance per upvote. Choose one song under **Vote**. Change your vote any time before the countdown ends.
+
+A nomination needs Lead, Rhythm and Bass. **Awaiting match** means RS Leaderboards still needs to identify the exact chart before it can enter the draw. Use the flag beside a song to report a broken download, a missing path or an incorrect chart. Pasting a deactivated link shows the public reason. A previous winner links to its weekly standings.
+
+Play the listed chart in Learn a Song on standard Lead, Rhythm or Bass. Alternate and bonus arrangements are excluded. Submit a new verified run each week. Your best run on each path counts even below your lifetime record. Play and vote through Sunday. Both close at 12:00 a.m. Eastern on Monday, when the next challenge and ballot open together. Check **Weekly → Results** for standings and **Profile** for participation and podium badges.
+
 ## Streaming with OBS Studio
 
-Under **Config → Addons**, enable add-ons and select **Open Addons Folder**. In OBS Studio, add a **Browser** source, check **Local file**, and select `capture/capture.html`. The browser source keeps updating when you minimize the desktop app.
+### Custom overlay on one PC
 
-For a two-PC setup, set the add-ons host to your gaming PC’s local network IP address. Copy the entire add-ons folder to the streaming PC. In its `config.js`, set `addonsHost` and `addonsPort` to match the gaming PC’s settings, then point OBS at the copied `capture/capture.html`.
+The local source starts automatically when you sign in. It shares only the overlay.
+
+1. Open **OBS Overlay**. Choose a preset or adjust the colours, opacity, text size and columns. Use **Transparent** for a clear background without chroma or luma keying.
+2. Choose **Copy path**. In OBS, add a **Browser** source, check **Local file** and paste the path. Use the preview dimensions as a starting point.
+3. Keep RS Leaderboards running and signed in. You can minimize it or use another tab. Changes appear automatically. Sample data stays in the preview. The source goes blank when there is no song or you sign out.
+
+Each account has its own file. Keep the original in place. It reads a local image feed and reconnects if you start OBS first. **Use Sniffer columns** copies your current column settings. Further edits affect only the overlay.
+
+### Streaming from a second PC
+
+Under **Config → Addons**, enable overlay sharing and set the host to your gaming PC’s local network IP address. Only use this option on a trusted network. Anyone who can reach the configured address can view the overlay.
+
+Choose **Open Addons Folder** and copy the `rock-buddy` folder to your streaming PC. In its `config.js`, set `addonsHost` and `addonsPort` to match the gaming PC’s settings. In OBS, add a **Browser** source, check **Local file** and select the copied `capture/capture.html`.
+
+Existing addon sources now show the customized overlay. Replace any OBS **Window Capture** of the app with the Browser source above.
 
 ## Contact
 

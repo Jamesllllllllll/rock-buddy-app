@@ -4,7 +4,7 @@ import { useSession } from './Session';
 import { HeaderThemeChooser } from './Theme';
 import { usePagePrefetch } from './PagePrefetch';
 
-const pages = ['Sniffer', 'Search', 'Rank', 'Profile', 'Config', 'Account'];
+const pages = ['Sniffer', 'Search', 'Rank', 'Weekly', 'OBS', 'Profile', 'Config', 'Account'];
 
 // Offer a way back to login on public pages, or sign out of the current session.
 export function HeaderAccount() {
@@ -60,10 +60,10 @@ export function AppHeader({ compact = false, children }: { compact?: boolean; ch
                     to={`/${name.toLowerCase()}`}
                     onMouseEnter={() => prefetch(`/${name.toLowerCase()}`)}
                     onFocus={() => prefetch(`/${name.toLowerCase()}`)}
-                    aria-label={name}
+                    aria-label={name === 'OBS' ? 'OBS Overlay' : name}
                     style={compact ? { marginLeft: 'auto' } : undefined}
                 >
-                    {name}
+                    {name === 'OBS' ? 'OBS Overlay' : name}
                 </NavLink>
                 </Fragment>
             ))}

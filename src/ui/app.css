@@ -213,9 +213,15 @@ main > h2 {
     z-index: 2000;
     pointer-events: none;
 }
+/* Reserve the loading line and three skeleton rows through a retry. */
 .page-placeholder {
+    min-height: calc(1lh + 128px);
     padding: 16px 0;
     color: inherit;
+}
+.page-placeholder[role="alert"] p {
+    color: inherit;
+    margin: 0 0 12px;
 }
 .placeholder-line {
     height: 16px;
@@ -370,13 +376,13 @@ main > h2 {
 button,
 .app-shell button.btn,
 .app-shell button.btn-primary {
-    padding: 3px 8px;
+    padding: 5px 11px;
     border: 1px solid transparent;
     border-radius: 8px;
     background: #65349b;
     color: #ffffff;
     font-family: inherit;
-    font-size: var(--control-font-size, 14px);
+    font-size: 14px;
     font-weight: 600;
     line-height: 1.3;
     text-shadow: none;
@@ -1323,4 +1329,101 @@ th {
     flex-wrap: wrap;
     gap: 8px;
     margin-inline-start: auto;
+}
+
+/* Messages stack above the footer without moving controls or intercepting clicks in the gaps. */
+.feedback-stack {
+    position: fixed;
+    z-index: 2100;
+    inset: auto 0 40px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 14px;
+    max-height: 45dvh;
+    overflow: auto;
+    pointer-events: none;
+}
+.feedback-stack:empty {
+    display: none;
+}
+dialog .feedback-stack,
+.overlay-settings .feedback-stack {
+    bottom: 0;
+}
+.feedback-card {
+    --feedback-icon: #ff9e9e;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 8px 8px 14px;
+    max-width: min(520px, 100%);
+    background: #27272f;
+    border: 1px solid #484852;
+    border-radius: 12px;
+    box-shadow: 0 5px 16px rgb(0 0 0 / 24%);
+    color: #fafafa;
+    font: 500 14px/1.45 'Open Sans', sans-serif;
+    text-align: left;
+    pointer-events: auto;
+}
+.feedback-card[data-kind="success"] {
+    --feedback-icon: #6ce3c8;
+}
+.app-shell:is([data-theme="light"], [data-theme="classic"]) .feedback-card {
+    --feedback-icon: #b92e42;
+    background: #fff;
+    border-color: #c9c9d4;
+    color: #262631;
+}
+.app-shell:is([data-theme="light"], [data-theme="classic"]) .feedback-card[data-kind="success"] {
+    --feedback-icon: #08745b;
+}
+.feedback-card > svg {
+    flex: none;
+    color: var(--feedback-icon);
+}
+.feedback-body {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.app-shell[data-theme] .feedback-card .feedback-body [role="alert"] {
+    color: inherit;
+}
+.feedback-body button {
+    display: block;
+    margin-top: 3px;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    font: inherit;
+    font-weight: 600;
+}
+.feedback-body button:hover {
+    background: transparent;
+}
+.feedback-card button.feedback-dismiss {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: 7px;
+    color: inherit;
+}
+.feedback-card button.feedback-dismiss:hover {
+    background: color-mix(in srgb, currentColor 12%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+    .feedback-card {
+        animation: feedback-in 160ms ease-out;
+    }
+}
+@keyframes feedback-in {
+    from { opacity: 0; transform: translateY(5px); }
 }

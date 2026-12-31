@@ -63,6 +63,4 @@
 #support-manage { margin-top: 28px; }
 .muted { color: #bbb; font-size: 14px; }
 .sandbox-note { color: #c9abea; font-size: 14px; }
-#support-status { font-size: 14px; line-height: 1.5; }
-#support-status.error { color: #ffb5b5; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }

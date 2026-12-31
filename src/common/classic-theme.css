@@ -231,7 +231,3 @@
 .app-shell[data-theme="classic"] .support-page .text-button {
     color: #1034a6;
 }
-
-.app-shell[data-theme="classic"] #support-status.error {
-    color: #9b1515;
-}

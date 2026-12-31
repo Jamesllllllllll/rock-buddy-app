@@ -127,9 +127,7 @@ function ConfigForm({ initial, reload }: { initial: ConfigData; reload: () => vo
 
         // Restart only the addon server when its address changes.
         if (key.startsWith('addons_')) {
-            await window.api.disableAddons();
-            if (next.addons_enabled)
-                await window.api.enableAddons(next.addons_host, Number(next.addons_port));
+            await window.api.obsSource(auth.user_id, 'refresh-addons');
         }
     }
 
@@ -244,7 +242,7 @@ function ConfigForm({ initial, reload }: { initial: ConfigData; reload: () => vo
 
     return (
         <>
-            <AsyncState error={action.error || saveError} />
+            {!popup && <AsyncState error={action.error || saveError} />}
             <fieldset disabled={action.pending} aria-busy={pendingSaves > 0}>
                 <div className="config-row">
                     <strong>Steam User Data Path:</strong>
@@ -380,7 +378,7 @@ function ConfigForm({ initial, reload }: { initial: ConfigData; reload: () => vo
                         Open Addons Folder
                     </button>
                 </div>
-                {checkbox('addons_enabled', 'Enabled (starts a local web server)')}
+                {checkbox('addons_enabled', 'Share the OBS overlay with another PC or a legacy addon')}
                 {address('addons')}
                 <hr />
                 <div className="config-row config-section-heading">

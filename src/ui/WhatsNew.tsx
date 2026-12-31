@@ -1,3 +1,4 @@
+import { Feedback } from './Feedback';
 import { useEffect, useRef, useState } from 'react';
 import { readOverlayEnabled, writeOverlayEnabled } from '../overlay/enabled';
 import { useSupportOverlay } from '../support/useSupportOverlay';
@@ -49,7 +50,7 @@ function OverlayPage({ userId }: { userId: number }) {
                     onChange={event => void change(event.currentTarget.checked)} />
                 Enable in-game overlay
             </label>
-            {error && <p role="alert">{error}</p>}
+            <Feedback message={error} />
             <ul className="whats-new-details">
                 <li><strong>Right-click</strong> to change the font, size, or background.</li>
                 <li><strong>Drag to move</strong> the overlay. RS Leaderboards saves one position for browsing songs and another for playing or paused.</li>
