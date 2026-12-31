@@ -641,6 +641,10 @@ test('OBS edits stay local, can be copied and never broadcast the sample', async
     assert.ok(frames.length > 0 && frames.every(frame => frame === ''));
     fireEvent.click(screen.getByText('Layout'));
     assert.ok(screen.queryByLabelText('Text shadow') === null);
+    const smooth = screen.getByLabelText('Smooth progress') as HTMLInputElement;
+    assert.equal(smooth.checked, false);
+    fireEvent.click(smooth);
+    assert.equal(smooth.checked, true);
     const preview = screen.getByTitle('OBS overlay preview') as HTMLIFrameElement;
     assert.equal(preview.getAttribute('sandbox'), 'allow-same-origin');
     assert.ok(preview.srcdoc.includes("default-src 'none'"));

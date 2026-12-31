@@ -126,6 +126,7 @@ const parts = {
     song: 'Song and path',
     stats: 'Live stats',
     progress: 'Progress bar',
+    smoothProgress: 'Smooth progress',
     table: 'Scores',
     headingRow: 'Column names',
 } as const;
@@ -323,6 +324,7 @@ function BuiltInOptions() {
                             <input
                                 type="checkbox"
                                 checked={s[key]}
+                                disabled={key === 'smoothProgress' && !s.progress}
                                 onChange={e => change({ [key]: e.target.checked })}
                             />
                         </label>

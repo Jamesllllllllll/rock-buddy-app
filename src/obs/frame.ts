@@ -66,6 +66,7 @@ export const defaults = {
     headingRow: true,
     table: true,
     progress: true,
+    smoothProgress: false,
     order: columns,
     hidden: ['playCount', 'lastPlayed'] as ScoreColumn[],
     widths: { rank: 87, username: 266, mastery: 166, streak: 105, score: 166, playCount: 154, lastPlayed: 280 },

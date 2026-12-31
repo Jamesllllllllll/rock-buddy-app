@@ -54,7 +54,7 @@ There are no preset styles. Include your own typography, box sizing, spacing and
 Fit a ${theme.width} × ${theme.height} pixel canvas with up to ${theme.rows} players without scrolling.
 Truncate long titles and names. Preserve the .is-me highlight regardless of rank.
 Use .progress-fill with transform: scaleX(var(--rs-progress)) and transform-origin: left.
-The app sets a fraction between 0 and 1. A 250ms linear transition is suitable.
+The app updates the fraction from 0 to 1 four times a second. Avoid continuous animations unless requested.
 Stats, verification marks, progress and the table may be absent. Paths include lead, rhythm and bass.
 In data-mode="score-attack", .score replaces .mastery and .streak. Target classes instead of column positions.
 Keep the stylesheet under ${cssLimit} characters. Here is the HTML with fictional data.

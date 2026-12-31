@@ -41,6 +41,8 @@ The local source starts automatically when you sign in. It shares only the overl
 
 If you used an earlier beta, replace the old address once. The new `file:///` URL opens a small local page that waits for the app and reconnects automatically. Keep **Local file** unchecked. Each account has its own URL. **Use Sniffer columns** copies your current column settings. Further edits affect only the overlay.
 
+The progress bar updates four times per second. **Layout → Smooth progress** adds animation between updates and may use more CPU on systems without hardware acceleration.
+
 ### Custom CSS templates
 
 1. Select **New template**, name it and choose the canvas dimensions and row count.

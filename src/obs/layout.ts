@@ -54,8 +54,8 @@ function presetCss(s: Settings, fields: ReturnType<typeof scoreColumns>, line: n
     background: ${color(s.accent)};
     transform: scaleX(var(--rs-progress));
     transform-origin: left;
-    transition: transform 250ms linear;
 }
+${s.smoothProgress ? '@media (prefers-reduced-motion: no-preference) { .progress-fill { transition: transform 250ms linear; } }' : ''}
 .leaderboard { table-layout: fixed; border-spacing: 0; width: 100%; font: inherit; color: inherit; }
 th, td { padding: 0 5px 0 0; text-align: left; box-sizing: border-box; }
 tr:nth-child(even) { background: ${color(s.stripe)}${alpha}; }
