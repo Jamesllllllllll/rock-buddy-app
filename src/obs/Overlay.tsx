@@ -67,6 +67,21 @@ export function OverlayMarkup({ state }: { state: OverlayState }) {
     );
 }
 
+// Allow two 250 ms publisher ticks plus delivery time before dimming. Only the initial
+// mount fades in, so score updates and the live timer never restart the animation.
+const transitions = `
+@media (prefers-reduced-motion: no-preference) {
+    .rs-overlay-canvas {
+        animation: rs-enter 180ms ease-out;
+        transition: opacity 180ms ease-out;
+    }
+    .rs-overlay-canvas[data-loading] {
+        opacity: 0.8;
+        transition-delay: 650ms;
+    }
+    @keyframes rs-enter { from { opacity: 0; } }
+}`;
+
 // Scale the same fixed-size canvas in the sandboxed preview and in the OBS viewport.
 export function Overlay({ state }: { state: OverlayState }) {
     const ref = useRef<HTMLDivElement>(null);
@@ -84,7 +99,10 @@ export function Overlay({ state }: { state: OverlayState }) {
     }, [width, height]);
 
     return (
-        <div ref={ref} style={{ width, height, transformOrigin: 'top left', transform: 'scale(' + scale + ')' }}>
+        <div ref={ref} className="rs-overlay-canvas" data-loading={state.loading || undefined}
+            style={{ width, height,
+                transformOrigin: 'top left', transform: 'scale(' + scale + ')' }}>
+            <style>{transitions}</style>
             <style>{css}</style>
             <OverlayMarkup state={state} />
         </div>

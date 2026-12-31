@@ -95,6 +95,7 @@ test('normal reader waiting states remain distinct from failures', async () => {
         data = snapshot;
         await sniffer.refresh();
         assert.equal(sniffer.getSnapshot().activity, 'waiting');
+        assert.equal(sniffer.getSnapshot().filesRemaining, snapshot?.psarcProcessingCount);
     }
     reader.sniff = async () => { throw new Error('Reader disconnected'); };
     await sniffer.refresh();

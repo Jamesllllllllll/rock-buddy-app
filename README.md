@@ -23,7 +23,7 @@ To submit scores, leave **Lurk Mode** off. Choosing **Use External RockSniffer**
 
 ## Weekly challenge
 
-You can nominate two songs each week. The limit resets Mondays at midnight Eastern. In **Weekly → Nominations**, paste an Ignition link or enter its numeric chart ID to preview the song. Check the charter, version and paths, then choose **Confirm nomination** to add it to the community list. You can upvote multiple songs or remove your upvotes. The three finalists are drawn at random, with one extra chance per upvote. Choose one song under **Vote**. Change your vote any time before the countdown ends.
+You can nominate two songs each week. The limit resets Mondays at midnight Eastern. The first draw opens voting without resetting your limit. Nominations stay open while you vote. In **Weekly → Nominations**, paste an Ignition link or enter its numeric chart ID to preview the song. Check the charter, version and paths, then choose **Confirm nomination** to add it to the community list. You can upvote multiple songs or remove your upvotes. The three finalists are drawn at random, with one extra chance per upvote. Choose one song under **Vote**. Change your vote any time before the countdown ends.
 
 A nomination needs Lead, Rhythm and Bass. **Awaiting match** means RS Leaderboards still needs to identify the exact chart before it can enter the draw. Use the flag beside a song to report a broken download, a missing path or an incorrect chart. Pasting a deactivated link shows the public reason. A previous winner links to its weekly standings.
 
@@ -35,7 +35,7 @@ Play the listed chart in Learn a Song on standard Lead, Rhythm or Bass. Alternat
 
 The local source starts automatically when you sign in. It shares only the overlay.
 
-1. Open **OBS Overlay**. Choose a preset or adjust the colours, opacity, text size and columns. Use **Transparent** for a clear background without chroma or luma keying.
+1. Open **OBS Overlay**. **Default** matches the dark Sniffer table and uses a solid background for keying. Adjust the colours, opacity, text size and columns. Use **Transparent** for a clear background without chroma or luma keying.
 2. Choose **Copy URL**. In OBS, add or edit a **Browser** source, uncheck **Local file** and paste the address into **URL**. Use the preview dimensions as a starting point.
 3. Keep RS Leaderboards running and signed in. You can minimize it or use another tab. Changes appear automatically. Sample data stays in the preview. The source goes blank when there is no song or you sign out.
 
@@ -43,14 +43,20 @@ If you used an earlier beta, replace the old address once. The new `file:///` UR
 
 The progress bar updates four times per second. **Layout → Smooth progress** adds animation between updates and may use more CPU on systems without hardware acceleration.
 
-### Custom CSS templates
+Use the eye icon in OBS to show or hide the source.
 
-1. Select **New template**, name it and choose the canvas dimensions and row count.
-2. **Copy AI prompt** copies instructions and example HTML with fictional players. Add your style preferences and ask your AI tool for CSS, or write your own.
+### Overlay presets
+
+Choose a preset in **Appearance**, **Layout** or **Columns**. Changes are saved to the selected preset. Use **+** to create a new preset from the current settings. **Reset preset** restores its starting settings.
+
+### Custom CSS
+
+1. In **Appearance**, select **+**, name the preset and choose **Custom CSS**. Adjust the canvas dimensions and set the row count in **Layout**.
+2. Select **Copy AI prompt** to copy the sample HTML and current CSS, including unsaved edits. Paste the prompt into your AI tool and answer its styling questions. You can also share stream screenshots or brand assets.
 3. Paste the stylesheet into **Custom CSS**. The preview updates as you type. Use system fonts and self-contained styles. External resources are blocked.
-4. Choose **Save & apply** to send the template to OBS. **Cancel** discards the draft. Edit the name to rename a template. You can also duplicate, export CSS or delete a saved template.
+4. Choose **Save & apply** to send the style to OBS. **Cancel** discards the draft. Use **Export CSS** to copy the stylesheet to another PC.
 
-Templates are stored per account on this PC. Custom CSS starts with plain HTML. Select **Built-in styles** to return to your previous appearance and layout. To reuse an exported stylesheet on another PC, create a template there with the same dimensions and paste the CSS.
+Desktop saves presets locally for each account. Earlier CSS templates appear under **Appearance**, with matching **Layout** presets for the row count.
 
 ### Streaming from a second PC
 

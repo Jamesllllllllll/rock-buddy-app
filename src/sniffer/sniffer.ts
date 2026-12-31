@@ -22,6 +22,7 @@ export interface SnifferState {
     activity: 'waiting' | 'sniffing' | 'paused' | 'error';
     status: string;
     syncWarning?: string;
+    filesRemaining?: number;
     error: string | null;
     song: SongInfo | null;
     gameStage: string;
@@ -50,7 +51,11 @@ export interface SnifferState {
 }
 
 // Startup and song selection are normal waiting states, not reader failures.
-class SnifferWaiting extends Error {}
+class SnifferWaiting extends Error {
+    constructor(message: string, readonly filesRemaining?: number) {
+        super(message);
+    }
+}
 class UnknownChart extends Error {}
 
 // Track one account's gameplay independently of which React page is visible.
@@ -197,7 +202,12 @@ export class Sniffer {
     // Separate normal reader waiting states from failures that need attention.
     private showError(error: unknown) {
         const message = error instanceof Error ? error.message : String(error);
-        this.publish({ error: message, status: 'Waiting...', activity: error instanceof SnifferWaiting ? 'waiting' : 'error' });
+        this.publish({
+            error: message,
+            filesRemaining: error instanceof SnifferWaiting ? error.filesRemaining : undefined,
+            status: 'Waiting...',
+            activity: error instanceof SnifferWaiting ? 'waiting' : 'error',
+        });
     }
 
     // Load local readers and account settings, stopping setup if the session is cancelled.
@@ -322,11 +332,8 @@ export class Sniffer {
         } else if (!rocksnifferData['RocksmithFound']) {
             throw new SnifferWaiting('Waiting for Rocksmith...');
         } else if (rocksnifferData['psarcProcessingCount'] > 0) {
-            throw new SnifferWaiting(
-                'RockSniffer is enumerating DLC... ' +
-                    rocksnifferData['psarcProcessingCount'] +
-                    ' files remaining.',
-            );
+            // Keep the message stable so each count updates the same dismissible card.
+            throw new SnifferWaiting('Scanning DLC…', rocksnifferData.psarcProcessingCount);
         } else if (!rocksnifferData['success']) {
             throw new SnifferWaiting('Navigate to a song in Rocksmith to begin sniffing.');
         }
@@ -460,6 +467,7 @@ export class Sniffer {
         this.publish({
             status: 'Sniffing...',
             error: null,
+            filesRemaining: undefined,
             activity: this._isPaused ? 'paused' : this.state.live?.active ? 'sniffing' : 'waiting',
         });
 

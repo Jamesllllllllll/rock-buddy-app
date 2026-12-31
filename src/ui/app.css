@@ -337,6 +337,35 @@ main > h2 {
 .live-accuracy, .live-streak, .live-time {
     text-align: right;
 }
+.sniffer-page #leaderboard_data {
+    scrollbar-gutter: stable;
+}
+.score-placeholder {
+    display: inline-block;
+    width: min(60%, 5ch);
+    height: 0.65em;
+    border-radius: 3px;
+    background: currentColor;
+    opacity: 0.13;
+}
+[data-column="username"] .score-placeholder {
+    width: min(75%, 14ch);
+}
+[data-column="rank"] .score-placeholder {
+    width: 1.4ch;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .sniffer-page .leaderboard-data tbody {
+        transition: opacity 180ms ease-out;
+    }
+    .sniffer-page .leaderboard-data tbody[aria-busy="true"] {
+        opacity: 0.68;
+        animation: scores-wait 1.6s ease-in-out infinite alternate;
+    }
+    @keyframes scores-wait {
+        to { opacity: 1; }
+    }
+}
 .sniffer-page .score-toolbar {
     margin: 24px 0 20px;
 }

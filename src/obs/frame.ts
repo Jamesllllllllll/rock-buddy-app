@@ -4,6 +4,17 @@ import { rankedScores } from '../ui/Leaderboard';
 import { scoreColumns, tableFonts, type ScoreColumn, type TableFont } from '../ui/ScoreColumns';
 
 export const palettes = {
+    // Match Sniffer's dark table. Keep the background uniform for colour or luma keying.
+    Default: {
+        background: '#18181b',
+        opacity: 100,
+        border: '#493b59',
+        text: '#ffffff',
+        heading: '#ffffff',
+        highlight: '#432b61',
+        stripe: '#18181b',
+        accent: '#b78be9',
+    },
     Glass: {
         background: '#111827',
         opacity: 72,
@@ -56,11 +67,12 @@ export const columns: ScoreColumn[] = [
     'lastPlayed',
 ];
 export const defaults = {
-    ...palettes.Glass,
-    font: 'system' as TableFont,
+    ...palettes.Default,
+    highlightRow: true,
+    font: 'default' as TableFont,
     size: 21,
     rows: 8,
-    borderWidth: 1,
+    borderWidth: 0,
     song: true,
     stats: true,
     headingRow: true,
@@ -215,14 +227,16 @@ export function frame(settings: Settings, data: typeof sample) {
     if (s.table && rows.length) {
         for (let i = s.headingRow ? -1 : 0; i < rows.length; i++) {
             const row = rows[i];
-            if (i % 2 === 1) {
+            const highlighted = row?.mine && s.highlightRow;
+            if (highlighted || i % 2 === 1) {
+                const fill = highlighted ? s.highlight : s.stripe;
                 parts.push(
-                    `<rect x="1" y="${y}" width="${width - 2}" height="${line}" fill="${color(s.stripe)}" opacity="${s.opacity / 100}"/>`,
+                    `<rect x="1" y="${y}" width="${width - 2}" height="${line}" fill="${color(fill)}" opacity="${s.opacity / 100}"/>`,
                 );
             }
             let x = 16;
             for (const c of fields) {
-                const fill = !row ? s.heading : row.mine ? s.highlight : s.text;
+                const fill = !row ? s.heading : row.mine && !highlighted ? s.highlight : s.text;
                 text(row ? row[c.id] : c.label, fill, x, s.widths[c.id] - 5, !row || row.mine ? 700 : 400);
                 x += s.widths[c.id];
             }

@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useGameplay } from '../sniffer/Gameplay';
 import { displayData, frame, type Settings } from './frame';
-import { customSettings, layout, overlayState, type OverlayState, type Theme, type Display } from './layout';
+import { layout, overlayState, type OverlayState, type Display, type Theme } from './layout';
 
 type Audience = { id: number; html: boolean; images: boolean };
 
@@ -11,22 +11,30 @@ export function usePublisher(id: number, settings: Settings, theme?: Theme) {
     const [viewers, setViewers] = useState<Audience>();
     useEffect(() => window.api.onObsViewers(setViewers), []);
 
+    // A settings or audience change during a fetch must not clear the last complete frame.
+    const lastDisplay = useRef<Display | null>(null);
+    useEffect(() => {
+        lastDisplay.current = null;
+    }, [id, engine, paused]);
+
     useEffect(() => {
         if (!viewers || viewers.id !== id || (!viewers.images && !viewers.html)) {
             return;
         }
-        const options = theme ? customSettings(theme) : settings;
         let previous: OverlayState | undefined;
         let lastRows: Display['rows'] | undefined;
         let design: ReturnType<typeof layout>;
-        let mode = '';
+        let mode: string | undefined;
         let lastSent = 0;
         let idle = false;
-        let lastDisplay: Display | null = null;
 
         const publish = () => {
-            const data = engine && !paused ? displayData(engine.getSnapshot(), id, options.rows, lastDisplay) : null;
-            lastDisplay = data;
+            const snapshot = engine && !paused ? engine.getSnapshot() : null;
+            const complete = snapshot ? displayData(snapshot, id, settings.rows, lastDisplay.current) : null;
+            // The row limit may have changed while a previous frame was held.
+            const data = complete && complete.rows.length > settings.rows
+                ? { ...complete, rows: complete.rows.slice(0, settings.rows) } : complete;
+            lastDisplay.current = data;
             if (!data) {
                 if (!idle) {
                     if (viewers.html) {
@@ -51,16 +59,19 @@ export function usePublisher(id: number, settings: Settings, theme?: Theme) {
             // Reuse the stylesheet and only send changed groups. Send a full snapshot after sleep.
             if (mode !== data.mode) {
                 mode = data.mode;
-                design = layout(options, mode, theme);
+                design = layout(settings, mode, theme);
             }
             const reuse = previous?.layout === design && lastRows === data.rows;
-            const next = overlayState(data, design, reuse ? previous?.rows : undefined);
+            const next = overlayState(data, design, reuse ? previous?.rows : undefined, !!snapshot?.leaderboard.pending);
             lastRows = data.rows;
             const now = Date.now();
             if (!previous || now - lastSent > 3000 || previous.layout !== design) {
                 window.api.obsState(id, next);
             } else {
                 const patch: Partial<OverlayState> = {};
+                if (previous.loading !== next.loading) {
+                    patch.loading = next.loading;
+                }
                 if (previous.progress !== next.progress) {
                     patch.progress = next.progress;
                 }

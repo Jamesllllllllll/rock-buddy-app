@@ -350,6 +350,8 @@ export function WeeklyPage() {
     const { board, ballot, next, nominations } = data;
     const winner = board?.finalists.find(c => c.id === board.winner);
     const year = preview?.updated ?? preview?.uploaded;
+    // The first draw opens voting midweek. The nomination allowance lasts until the challenge starts.
+    const nominationReset = data.nominationsReset ?? Math.max(next, data.first);
     const limitReached = data.nominationsRemaining === 0;
     const locked = action.pending || remaining <= 0;
     const error = errorSource === 'invalid'
@@ -477,14 +479,12 @@ export function WeeklyPage() {
             {active === 'Vote' && (
                 <>
                     <h2>Pick the song for the week of {date(Math.max(next, data.first))}</h2>
-                    {!ballot.length && (
-                        <p>
-                            {next < data.first
-                                ? 'Voting closes ' + easternTime.format(data.first) + ' ET.'
-                                : 'No eligible nominations for this ballot.'}
-                        </p>
+                    {next < data.first ? (
+                        <p>We’ll draw up to three songs on {easternTime.format(next)} ET. You can keep nominating during voting.</p>
+                    ) : !ballot.length && (
+                        <p>No eligible nominations for this ballot.</p>
                     )}
-                    {ballot.map(c => (
+                    {next >= data.first && ballot.map(c => (
                         <div className="weekly-row" key={c.id}>
                             <Listing chart={c} />
                             <button
@@ -504,7 +504,7 @@ export function WeeklyPage() {
                 <>
                     {limitReached ? (
                         <p className="nomination-limit" role="status">
-                            Both nominations used. You can nominate again on {easternTime.format(data.nominationsReset ?? next)} ET.
+                            Both nominations used. You can nominate again on {easternTime.format(nominationReset)} ET.
                         </p>
                     ) : (
                         <form className="feature-bar nomination-form" onSubmit={event => {

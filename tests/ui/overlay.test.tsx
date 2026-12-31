@@ -1,5 +1,6 @@
 import './dom';
-import { OverlayMarkup } from '../../src/obs/Overlay';
+import { CssEditor } from '../../src/obs/Templates';
+import { Overlay, OverlayMarkup } from '../../src/obs/Overlay';
 import { layout, overlayState } from '../../src/obs/layout';
 import { defaults, displayData, frame } from '../../src/obs/frame';
 import assert from 'node:assert/strict';
@@ -272,6 +273,65 @@ test('OBS only renders escaped display fields for the selected arrangement', () 
     state.path = 'bass';
     assert.ok(displayData(state, me) === null);
     assert.equal(displayData({ ...state, song: null }, me), null);
+});
+
+test('Copy AI prompt includes the current CSS and fictional markup, even before saving', async () => {
+    let text = '';
+    const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: async (value: string) => { text = value; } },
+    });
+    const selected = {
+        id: 'example', name: 'Private preset', width: 656, height: 453, rows: 8,
+        css: '.rs-overlay { color: red; }',
+    };
+    const editor = (css?: string) => (
+        <CssEditor selected={selected} settings={defaults} edit={() => {}} save={() => {}}
+            draft={css === undefined ? undefined : { ...selected, css }} />
+    );
+    try {
+        const view = render(editor());
+        const copy = async () => {
+            await act(async () => { fireEvent.click(view.getByRole('button', { name: 'Copy AI prompt' })); });
+        };
+        await copy();
+        assert.ok(text.endsWith(selected.css));
+        assert.match(text, /FretFox/);
+        assert.doesNotMatch(text, /Private preset/);
+
+        const draft = '.rs-overlay {\n    color: #abcdef;\n}';
+        view.rerender(editor(draft));
+        await copy();
+        assert.ok(text.endsWith(draft));
+        assert.ok(!text.includes(selected.css));
+
+        view.rerender(editor('  '));
+        await copy();
+        assert.doesNotMatch(text, /my current CSS/);
+        assert.match(text, /FretFox/);
+    } finally {
+        if (previous) Object.defineProperty(navigator, 'clipboard', previous);
+        else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+});
+
+test('OBS signals a held frame without replacing the canvas or mixing rows', () => {
+    const first = menuState();
+    first.leaderboard.scores = [score(me, true, .95)];
+    const data = displayData(first, me)!;
+    const design = layout(defaults, 'las');
+    const initial = overlayState(data, design);
+    const view = render(<Overlay state={initial} />);
+    const canvas = view.container.querySelector('.rs-overlay-canvas')!;
+    const player = view.container.querySelector('.player')!;
+    view.rerender(<Overlay state={overlayState(data, design, initial.rows, true)} />);
+    assert.ok(canvas.hasAttribute('data-loading'));
+    assert.ok(player.isConnected);
+    view.rerender(<Overlay state={overlayState({ ...data, track: { ...data.track, title: 'Next' }, rows: [] }, design)} />);
+    assert.ok(canvas.isConnected && !canvas.hasAttribute('data-loading'));
+    assert.equal(canvas.querySelector('.title')?.textContent, 'Next');
+    assert.ok(!player.isConnected);
 });
 
 test('OBS waits for a complete board and freezes the entire previous song while switching', () => {

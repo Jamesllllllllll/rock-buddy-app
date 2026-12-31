@@ -1,15 +1,10 @@
 import { scoreColumns, tableFonts } from '../ui/ScoreColumns';
-import { defaults, type sample, type Settings } from './frame';
+import type { sample, Settings } from './frame';
 
 export type Theme = { id: string; name: string; css: string; width: number; height: number; rows: number };
 export type Display = typeof sample;
 export type OverlayState = ReturnType<typeof overlayState>;
 export const cssLimit = 32768;
-
-// Custom templates own their entire stylesheet and canvas. Keep preset settings out of their markup.
-export function customSettings(theme: Theme): Settings {
-    return { ...defaults, rows: theme.rows };
-}
 
 export function cssProblem(css: string) {
     if (css.length > cssLimit) {
@@ -60,7 +55,7 @@ ${s.smoothProgress ? '@media (prefers-reduced-motion: no-preference) { .progress
 .leaderboard { table-layout: fixed; border-spacing: 0; width: 100%; font: inherit; color: inherit; }
 th, td { padding: 0 5px 0 0; text-align: left; box-sizing: border-box; }
 tr:nth-child(even) { background: ${color(s.stripe)}${alpha}; }
-.is-me { color: ${color(s.highlight)}; font-weight: 700; }
+tr.is-me { ${s.highlightRow ? 'background: ' + color(s.highlight) + alpha : 'color: ' + color(s.highlight)}; font-weight: 700; }
 ${fields.map(({ id }) => '.' + id + ' { width: ' + s.widths[id] + 'px; }').join('\n')}`;
 }
 
@@ -92,9 +87,11 @@ export function publicRows(data: Display, design: ReturnType<typeof layout>): Ro
     });
 }
 
-export function overlayState(data: Display, design: ReturnType<typeof layout>, rows = publicRows(data, design)) {
+export function overlayState(data: Display, design: ReturnType<typeof layout>, rows = publicRows(data, design),
+    loading = false) {
     return {
         layout: design,
+        loading,
         track: design.song ? data.track : { ...data.track, artist: '', title: '' },
         metrics: design.stats ? data.metrics : null,
         progress: design.progress ? data.progress : null,

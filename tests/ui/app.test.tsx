@@ -12,6 +12,7 @@ import {
     screen,
     waitFor,
 } from '@testing-library/react';
+import { resolve as resolveOverlay } from '../../src/obs/presets';
 import { defaults as obsDefaults } from '../../src/obs/frame';
 import { App } from '../../src/ui/App';
 import { whatsNewSeenKey } from '../../src/ui/WhatsNew';
@@ -19,7 +20,7 @@ import { useResource } from '../../src/ui/useResource';
 import { PageDataProvider } from '../../src/ui/PageData';
 import { usernameWaitMessage } from '../../src/ui/validation';
 import { rankedScores, type Score } from '../../src/ui/Leaderboard';
-import { Sniffer, type SnifferState } from '../../src/sniffer/sniffer';
+import { Sniffer, type SnifferState, VerificationState } from '../../src/sniffer/sniffer';
 
 Object.assign(globalThis, {
     localStorage: window.localStorage,
@@ -89,6 +90,112 @@ afterEach(() => {
     cleanup();
     sessionStorage.clear();
     localStorage.clear();
+});
+
+function mockSniffer(initial: Partial<SnifferState>) {
+    mockApi();
+    const originalCreate = Sniffer.create;
+    const listeners = new Set<() => void>();
+    let state = {
+        activity: 'waiting', status: 'Waiting...', error: null, paths: ['Lead'], path: 'lead',
+        mode: 'las', difficulty: 'hard', verification: VerificationState.None, scoreRevision: 0,
+        leaderboard: { scores: null, mode: 'las', message: '' }, ...initial,
+    } as SnifferState;
+
+    // Send successive reader snapshots through the same subscription as the desktop.
+    Sniffer.create = async () => ({
+        getSnapshot: () => state,
+        subscribe(listener: () => void) {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+        },
+        start() {},
+        stop() {},
+    } as unknown as Sniffer);
+
+    function update(patch: Partial<SnifferState>) {
+        act(() => {
+            state = { ...state, ...patch };
+            listeners.forEach(listener => listener());
+        });
+    }
+
+    return { update, restore: () => { Sniffer.create = originalCreate; } };
+}
+
+test('DLC counts update one card and respect dismissal until the scan ends', async () => {
+    const { update, restore } = mockSniffer({ error: 'Scanning DLC…', filesRemaining: 3 });
+    try {
+        render(<MemoryRouter initialEntries={['/sniffer']}><App /></MemoryRouter>);
+        const message = await screen.findByText('Scanning DLC…');
+        const card = message.closest('.feedback-card');
+        assert.ok(card);
+
+        update({ filesRemaining: 2 });
+        assert.ok((await screen.findByText('2 files remaining.')).closest('.feedback-card') === card);
+        assert.equal(document.querySelectorAll('.feedback-card').length, 1);
+        update({ filesRemaining: 1 });
+        assert.ok(screen.getByText('1 file remaining.').closest('.feedback-card') === card);
+
+        // A dismissed scan stays hidden, but a subsequent reader error still appears.
+        fireEvent.click(screen.getByRole('button', { name: 'Dismiss message' }));
+        update({ filesRemaining: 4 });
+        assert.ok(screen.queryByText('Scanning DLC…') === null);
+        update({ filesRemaining: undefined, error: 'Reader disconnected', activity: 'error' });
+        assert.ok(screen.getByText('Reader disconnected'));
+        assert.ok(screen.queryByText(/files? remaining/) === null);
+    } finally {
+        restore();
+    }
+});
+
+test('Sniffer holds short lookups together and keeps controls mounted during slow song changes', async () => {
+    function selection(name: string, pending = false) {
+        return {
+            song: {
+                songID: name, psarcFileHash: name, artistName: 'Artist', songName: name, albumName: 'Album',
+                albumYear: 2026, songLength: 180, albumArt: '', toolkit: { author: 'Charter', version: '1' },
+            },
+            leaderboard: {
+                mode: 'las', message: '', pending,
+                scores: pending ? null : [{
+                    user_id: 2, username: name + ' player', verified: true, mastery: .95, streak: 12,
+                    king: false, play_count: 1, last_played: null, score: 100, badges: 1,
+                }],
+            },
+        };
+    }
+
+    const { update, restore } = mockSniffer(selection('First', true));
+    try {
+        render(<MemoryRouter initialEntries={['/sniffer']}><App /></MemoryRouter>);
+        await screen.findByText('First');
+        const controls = ['.live-data', '.score-toolbar select', '#snort', '.leaderboard-data thead']
+            .map(selector => document.querySelector(selector));
+        assert.ok(document.querySelector('.score-placeholder'));
+        update(selection('First'));
+        await screen.findByText('First player');
+        update(selection('Second', true));
+        assert.ok(screen.getByText('First'));
+        assert.ok(screen.getByText('First player'));
+        assert.ok(!screen.queryByText('Second'));
+        assert.ok(!document.querySelector('.score-placeholder'));
+        update(selection('Second'));
+        assert.ok(screen.getByText('Second player'));
+        assert.ok(!screen.queryByText('First'));
+
+        update(selection('Third', true));
+        update(selection('Fourth', true));
+        await waitFor(() => assert.ok(document.querySelector('.score-placeholder')));
+        assert.ok(screen.getByText('Fourth'));
+        assert.ok(!screen.queryByText('Second player'));
+        update(selection('Fourth'));
+        assert.ok(screen.getByText('Fourth player'));
+        assert.ok(!document.querySelector('.score-placeholder'));
+        assert.ok(controls.every(control => control?.isConnected));
+    } finally {
+        restore();
+    }
 });
 
 test('one authenticated app survives navigation and logout without reinitializing gameplay', async () => {
@@ -610,6 +717,93 @@ test('What’s new waits for the welcome and can enable the running overlay once
     }
 });
 
+test('OBS starts with the dark Sniffer palette and can restore it after edits', async () => {
+    mockApi();
+    render(<MemoryRouter initialEntries={['/obs']}><App /></MemoryRouter>);
+    const choice = await screen.findByLabelText('Appearance preset') as HTMLSelectElement;
+    assert.equal(choice.options[0].text, 'Default');
+    assert.equal(choice.value, 'Default');
+    const background = screen.getByLabelText('Background') as HTMLInputElement;
+    const row = screen.getByLabelText('Highlight entire row') as HTMLInputElement;
+    assert.equal(background.value, '#18181b');
+    assert.equal((screen.getByLabelText('Your score') as HTMLInputElement).value, '#432b61');
+    assert.ok(screen.getByText('Opacity 100%'));
+    assert.ok(row.checked);
+    fireEvent.click(row);
+    fireEvent.change(background, { target: { value: '#abcdef' } });
+    fireEvent.change(choice, { target: { value: 'Glass' } });
+    assert.equal(background.value, '#111827');
+    assert.equal(row.checked, false);
+    fireEvent.change(choice, { target: { value: 'Default' } });
+    assert.equal(background.value, '#abcdef');
+    fireEvent.click(screen.getByText('Reset preset'));
+    fireEvent.click(document.querySelector('dialog button[type="submit"]')!);
+    assert.equal(background.value, '#18181b');
+    assert.ok(row.checked);
+});
+
+test('appearance presets remember individual edits and reset without changing the layout', async () => {
+    mockApi();
+    const key = 'obs-overlay-v1:1';
+    localStorage.setItem(key, JSON.stringify({ ...obsDefaults, size: 26, background: '#123456' }));
+    const open = () => render(<MemoryRouter initialEntries={['/obs']}><App /></MemoryRouter>);
+    const click = (name: string) => {
+        const element = screen.getByText(name);
+        if (element instanceof window.HTMLOptionElement) {
+            fireEvent.change(element.parentElement!, { target: { value: element.value } });
+        } else {
+            fireEvent.click(element);
+        }
+    };
+    const color = () => screen.getByLabelText('Background') as HTMLInputElement;
+    const setName = (value: string) => fireEvent.change(screen.getByLabelText('Preset name'), { target: { value } });
+    const confirm = () => fireEvent.click(document.querySelector('dialog button[type="submit"]')!);
+    const first = open();
+    await screen.findByText('My style');
+    assert.equal(color().value, '#123456');
+    click('Glass');
+    fireEvent.change(color(), { target: { value: '#543210' } });
+    click('Transparent');
+    assert.equal(color().value, '#000000');
+    click('Glass');
+    assert.equal(color().value, '#543210');
+    fireEvent.click(screen.getByLabelText('New appearance preset'));
+    setName(' glass ');
+    assert.ok((screen.getByText('Create preset') as HTMLButtonElement).disabled);
+    setName(' Concert ');
+    click('Create preset');
+    assert.equal(color().value, '#543210');
+    fireEvent.change(color(), { target: { value: '#345678' } });
+    first.unmount();
+
+    open();
+    const active = await screen.findByText('Concert');
+    assert.ok((active as HTMLOptionElement).selected);
+    assert.equal(color().value, '#345678');
+    click('Reset preset');
+    confirm();
+    assert.equal(color().value, '#543210');
+    click('Rename preset');
+    setName('Live show');
+    click('Save');
+    assert.ok(screen.getByText('Live show'));
+    click('Delete preset');
+    click('Cancel');
+    assert.ok(screen.getByText('Live show'));
+    click('Delete preset');
+    confirm();
+    assert.ok(!screen.queryByText('Live show'));
+    assert.equal(color().value, obsDefaults.background);
+    click('Glass');
+    assert.equal(color().value, '#543210');
+    click('Reset preset');
+    confirm();
+    assert.equal(color().value, '#111827');
+    assert.equal(JSON.parse(localStorage.getItem(key)!).size, 26);
+    click('My style');
+    assert.equal(color().value, '#123456');
+});
+
 test('OBS edits stay local, can be copied and never broadcast the sample', async () => {
     mockApi();
     const commands: string[] = [];
@@ -629,7 +823,7 @@ test('OBS edits stay local, can be copied and never broadcast the sample', async
     const view = render(<MemoryRouter initialEntries={['/weekly']}><App /></MemoryRouter>);
     await waitFor(() => assert.ok(commands.includes('start')));
     fireEvent.click(await screen.findByText('OBS Overlay'));
-    fireEvent.click(await screen.findByText('Transparent'));
+    fireEvent.change(await screen.findByLabelText('Appearance preset'), { target: { value: 'Transparent' } });
     assert.ok(screen.queryByLabelText('Enable local source') === null);
     const sourceUrl = await screen.findByDisplayValue('file:///C:/Fixture/RS%20Leaderboards%20Overlay.html') as HTMLInputElement;
     assert.ok(sourceUrl.readOnly);
@@ -649,7 +843,11 @@ test('OBS edits stay local, can be copied and never broadcast the sample', async
     assert.equal(preview.getAttribute('sandbox'), 'allow-same-origin');
     assert.ok(preview.srcdoc.includes("default-src 'none'"));
     assert.ok(states.length > 0 && states.every(value => value === null));
-    fireEvent.click(screen.getByText('New template'));
+    fireEvent.click(screen.getByText('Appearance'));
+    fireEvent.click(screen.getByLabelText('New appearance preset'));
+    fireEvent.change(screen.getByLabelText('Preset name'), { target: { value: 'Stream' } });
+    fireEvent.click(screen.getByText('Custom CSS'));
+    fireEvent.click(screen.getByText('Create preset'));
     fireEvent.change(screen.getByLabelText('Custom CSS'), { target: { value: '@import "https://example.com";' } });
     assert.ok((screen.getByText('Save & apply') as HTMLButtonElement).disabled);
     fireEvent.click(screen.getByText('Cancel'));
@@ -658,12 +856,164 @@ test('OBS edits stay local, can be copied and never broadcast the sample', async
     assert.ok(!commands.includes('stop'));
     view.unmount();
     assert.ok(commands.includes('stop'));
-    const saved = JSON.parse(localStorage.getItem('obs-overlay-v1:1') || '{}');
+    const saved: any = resolveOverlay(JSON.parse(localStorage.getItem('obs-presets-v3:1')!)).settings;
     assert.equal(saved.size, 24);
     assert.equal(saved.enabled, undefined);
     assert.equal(saved.shadow, undefined);
     assert.equal(saved.opacity, 0);
     assert.equal(saved.order[0], 'username');
+});
+
+test('OBS imports CSS and keeps independent presets for a single source', async () => {
+    mockApi();
+    const theme = { id: 'old', name: 'Custom', css: '.rs-overlay { color: red; }', rows: 4, width: 660, height: 360 };
+    const legacy = JSON.stringify({ active: theme.id, themes: [theme] });
+    localStorage.setItem('obs-templates-v1:1', legacy);
+    const page = () => render(<MemoryRouter initialEntries={['/obs']}><App /></MemoryRouter>);
+    const view = page();
+    assert.equal((await screen.findByLabelText('Custom CSS') as HTMLTextAreaElement).value, theme.css);
+    assert.equal(screen.queryByRole('dialog'), null);
+    assert.equal(screen.queryByText('Quick setup'), null);
+    assert.equal(screen.queryByLabelText('New overlay'), null);
+    assert.equal(screen.getAllByTitle('OBS overlay preview').length, 1);
+    for (const group of ['Layout', 'Columns']) {
+        fireEvent.click(screen.getByText(group));
+        fireEvent.click(screen.getByLabelText('New ' + group.toLowerCase() + ' preset'));
+        fireEvent.change(screen.getByLabelText('Preset name'), { target: { value: 'Personal' } });
+        fireEvent.click(screen.getByText('Create preset'));
+    }
+    fireEvent.click(screen.getByLabelText('Move Username left'));
+    view.unmount();
+    const saved = JSON.parse(localStorage.getItem('obs-presets-v3:1')!);
+    const { settings, theme: restored } = resolveOverlay(saved);
+    assert.equal(settings.rows, 4);
+    assert.equal(settings.order[0], 'username');
+    assert.equal(restored?.css, theme.css);
+    assert.equal(localStorage.getItem('obs-templates-v1:1'), legacy);
+    const reopened = page();
+    assert.equal((await screen.findByLabelText('Custom CSS') as HTMLTextAreaElement).value, theme.css);
+    for (const group of ['Layout', 'Columns']) {
+        fireEvent.click(screen.getByText(group));
+        assert.equal((screen.getByLabelText(group + ' preset') as HTMLSelectElement).selectedOptions[0].text, 'Personal');
+    }
+    reopened.unmount();
+});
+
+test('OBS keeps the manual design and custom presets from the multi-overlay preview', async () => {
+    mockApi();
+    const page = () => render(<MemoryRouter initialEntries={['/obs']}><App /></MemoryRouter>);
+    const view = page();
+    fireEvent.click(await screen.findByLabelText('New appearance preset'));
+    fireEvent.change(screen.getByLabelText('Preset name'), { target: { value: 'Stream' } });
+    fireEvent.click(screen.getByText('Create preset'));
+    view.unmount();
+    const key = 'obs-presets-v3:1';
+    const { presets, selected } = JSON.parse(localStorage.getItem(key)!);
+    localStorage.removeItem(key);
+    const [dark] = presets.Appearance.splice(0, 1);
+    const old = JSON.stringify({
+        presets, automatic: true, manual: 'mine', routes: { Playing: 'other' },
+        overlays: [{ ...selected, id: 'other', Appearance: 'Glass' }, { ...selected, id: 'mine' }],
+    });
+    localStorage.setItem('obs-designs-v2:1', old);
+    const migrated = page();
+    const choice = await screen.findByLabelText('Appearance preset') as HTMLSelectElement;
+    assert.equal(choice.selectedOptions[0].text, 'Stream');
+    fireEvent.change(choice, { target: { value: 'Transparent' } });
+    const saved = JSON.parse(localStorage.getItem(key)!);
+    assert.deepEqual(saved.selected, { ...selected, Appearance: 'Transparent' });
+    assert.deepEqual(saved.presets, { ...presets, Appearance: [dark, ...presets.Appearance] });
+    assert.equal(saved.overlays, undefined);
+    assert.equal(localStorage.getItem('obs-designs-v2:1'), old);
+    migrated.unmount();
+});
+
+test('Weekly starts empty and the first draw leaves the nomination limit in place until Monday', async () => {
+    mockApi();
+    const backend = window.api.requestBackend;
+    const draw = Date.parse('2027-01-01T05:00:00Z');
+    const first = Date.parse('2027-01-04T05:00:00Z');
+    const chart = { id: 10, artist: 'Band', title: 'Track', missing: [], ready: true, support: 0 };
+    let used = 0;
+    window.api.requestBackend = async (url, payload) => {
+        if (!url.endsWith('weekly.php')) {
+            return backend(url, payload);
+        }
+        if (payload.action === 'resolve') {
+            return { chart: { ...chart, id: used + 10 }, preview: 'confirmed-' + used };
+        }
+        if (payload.action === 'nominate') {
+            used++;
+            return { success: true };
+        }
+        return {
+            now: draw - 3600000, opens: draw - 7200000, next: draw, first, board: null, ballot: [],
+            nominationsRemaining: 2 - used,
+            nominations: Array.from({ length: used }, (_, i) => ({ ...chart, id: i + 10, title: 'Track ' + i })),
+        };
+    };
+    render(<MemoryRouter initialEntries={['/weekly']}><App /></MemoryRouter>);
+    await screen.findByText('No nominations yet.');
+    assert.ok(screen.getByText('2 left this week'));
+    assert.ok(screen.getByText(/Voting opens/));
+    assert.ok(screen.getByText(/First challenge starts Mon, Jan 4, 12:00 AM ET/));
+    for (const id of [10, 11]) {
+        const link = screen.getByLabelText('Ignition link or ID');
+        fireEvent.change(link, { target: { value: String(id) } });
+        fireEvent.click(screen.getByText('Check chart'));
+        fireEvent.click(await screen.findByText('Confirm nomination'));
+        await screen.findByText('Track ' + (id - 10));
+    }
+    assert.ok(screen.getByText(/Both nominations used.*Mon, Jan 4, 12:00 AM ET/));
+    fireEvent.click(screen.getByText('Vote'));
+    assert.ok(screen.getByText(/draw up to three songs on Fri, Jan 1, 12:00 AM ET/));
+    assert.equal(screen.queryByText(/No eligible nominations/), null);
+    assert.equal(screen.queryByRole('button', { name: 'Vote', pressed: false }), null);
+});
+
+test('Weekly refreshes at the first draw and again on Monday for the winner, ballot and new allowance', async () => {
+    mockApi();
+    const backend = window.api.requestBackend;
+    const draw = Date.parse('2027-01-01T05:00:00Z');
+    const first = Date.parse('2027-01-04T05:00:00Z');
+    const next = Date.parse('2027-01-11T05:00:00Z');
+    const charts = Array.from({ length: 6 }, (_, i) => ({
+        id: i + 1, title: 'Song ' + (i + 1), artist: 'Band', missing: [], ready: true, total: i,
+    }));
+    const base = { opens: draw - 3600000, first, nominations: [], board: null, nominationsRemaining: 0 };
+    let phase = 0;
+    window.api.requestBackend = async (url, payload) => {
+        if (!url.endsWith('weekly.php')) {
+            return backend(url, payload);
+        }
+        // Advance the server clock to just before each boundary, leaving Desktop mounted.
+        phase++;
+        if (phase === 1) {
+            return { ...base, now: draw - 250, next: draw, ballot: [] };
+        }
+        if (phase === 2) {
+            return { ...base, now: first - 250, next: first, ballot: charts.slice(0, 3) };
+        }
+        return {
+            ...base, now: first, next, ballot: charts.slice(3), nominationsRemaining: 2,
+            board: { start: first, finish: next, winner: 3, finalists: charts.slice(0, 3), scores: [] },
+        };
+    };
+    render(<MemoryRouter initialEntries={['/weekly']}><App /></MemoryRouter>);
+    await screen.findByText(/Voting opens/);
+    await screen.findByText(/Voting closes/);
+    assert.equal(screen.getAllByRole('button', { name: 'Vote', pressed: false }).length, 3);
+    assert.ok(screen.getByText('Band – Song 1'));
+    await screen.findByText(/Challenge and voting close/);
+    assert.ok(screen.getByText('Band – Song 3'));
+    assert.equal(screen.getByText('This week').getAttribute('aria-pressed'), 'true');
+    fireEvent.click(screen.getByText('Vote'));
+    assert.equal(screen.getAllByRole('button', { name: 'Vote', pressed: false }).length, 3);
+    assert.ok(screen.getByText('Band – Song 4'));
+    assert.equal(screen.queryByText('Band – Song 1'), null);
+    fireEvent.click(screen.getByText('Nominations'));
+    assert.ok(screen.getByText('2 left this week'));
+    assert.ok(screen.getByLabelText('Ignition link or ID'));
 });
 
 test('Weekly preview lets an older chart through and votes for the intended round', async () => {

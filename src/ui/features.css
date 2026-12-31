@@ -93,17 +93,17 @@
     border: 0;
     pointer-events: none;
 }
-.template-picker,
+.design-picker,
 .theme-actions,
 .canvas-fields {
     display: flex;
     align-items: center;
     gap: 8px;
 }
-.template-picker {
-    margin-block: 12px;
+.design-picker {
+    margin: 6px 0;
 }
-.template-picker select {
+.design-picker select {
     min-width: 0;
     flex: 1;
     margin: 0;
@@ -293,18 +293,48 @@
     margin-bottom: 0;
 }
 .obs-page input[type='checkbox'] {
+    flex: none;
+    accent-color: var(--header-text);
     width: 16px;
     height: 16px;
     margin: 0;
     padding: 0;
     box-shadow: none;
 }
-.obs-options > .feature-bar {
-    gap: 5px;
+.design-picker svg {
+    vertical-align: middle;
 }
-.obs-options > .feature-bar button {
-    padding: 4px 7px;
-    font-size: 14px;
+.design-picker select {
+    height: 34px;
+    font: inherit;
+}
+.preset-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin: 4px 0 8px;
+    font-size: 13px;
+}
+.obs-options .preset-actions button {
+    padding: 3px 6px;
+}
+.app-dialog.preset-dialog {
+    width: min(360px, 85vw);
+    overflow-wrap: anywhere;
+}
+.preset-dialog label {
+    display: grid;
+    gap: 6px;
+    margin-bottom: 16px;
+}
+.preset-dialog input {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 8px;
+    font: inherit;
+}
+.preset-dialog [role='alert'] {
+    color: var(--header-text);
 }
 .obs-page input[type='range'] {
     box-shadow: none;
