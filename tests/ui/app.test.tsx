@@ -948,7 +948,7 @@ test('Weekly starts empty and the first draw leaves the nomination limit in plac
     const reader = mockSniffer(selectedSong('Band', 'Track'));
     t.after(reader.restore);
     const backend = window.api.requestBackend;
-    const draw = Date.parse('2027-01-01T05:00:00Z');
+    const draw = Date.parse('2027-01-02T05:00:00Z');
     const first = Date.parse('2027-01-04T05:00:00Z');
     const chart = { id: 10, artist: 'Band', title: 'Track', missing: [], ready: true, support: 0 };
     let used = 0;
@@ -984,7 +984,7 @@ test('Weekly starts empty and the first draw leaves the nomination limit in plac
     }
     assert.ok(screen.getByText(/Both nominations used.*Mon, Jan 4, 12:00 AM ET/));
     fireEvent.click(screen.getByText('Vote'));
-    assert.ok(screen.getByText(/draw up to three songs on Fri, Jan 1, 12:00 AM ET/));
+    assert.ok(screen.getByText(/draw up to three songs on Sat, Jan 2, 12:00 AM ET/));
     assert.equal(screen.queryByText(/No eligible nominations/), null);
     assert.equal(screen.queryByRole('button', { name: 'Vote', pressed: false }), null);
 });
@@ -992,7 +992,7 @@ test('Weekly starts empty and the first draw leaves the nomination limit in plac
 test('Weekly refreshes at the first draw and again on Monday for the winner, ballot and new allowance', async () => {
     mockApi();
     const backend = window.api.requestBackend;
-    const draw = Date.parse('2027-01-01T05:00:00Z');
+    const draw = Date.parse('2027-01-02T05:00:00Z');
     const first = Date.parse('2027-01-04T05:00:00Z');
     const next = Date.parse('2027-01-11T05:00:00Z');
     const charts = Array.from({ length: 6 }, (_, i) => ({
